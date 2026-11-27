@@ -6,7 +6,7 @@
     <authors>Linh Doan</authors>
     <description>Optimizely CMS 13 add-on for creating draft language versions and optionally translating language-specific text properties through Google Gemini, Groq, Azure Translator, DeepL, or a custom provider.</description>
     <summary>Optimizely CMS language-version cloning with optional background AI translation.</summary>
-    <releaseNotes>Version 2.0.1 adds support for translating ExperienceData, including nested UnstructuredData, inline blocks, and optionally linked shared content.</releaseNotes>
+    <releaseNotes>Version 2.1.0 brings the CMS 12 line's provider configuration, project drafts, recursive translation, persistent Hangfire jobs with progress and administrator job management, improved provider handling and prompts, and AES-256-GCM API-key encryption to CMS 13, while retaining ExperienceData translation support. Configure the encryption key and re-enter provider information and API keys after upgrading.</releaseNotes>
     <projectUrl>https://github.com/birgitzprinz/Cheapskate.AITranslator</projectUrl>
     <repository type="git" url="https://github.com/birgitzprinz/Cheapskate.AITranslator.git" />
     <tags>Optimizely CMS EPiServer CMS 13 localization translation AI language versions content editor</tags>
@@ -19,6 +19,8 @@
         <dependency id="EPiServer.CMS.Core" version="[13.0.0,14.0.0)" />
         <dependency id="EPiServer.CMS.AspNetCore" version="[13.0.0,14.0.0)" />
         <dependency id="EPiServer.CMS.UI.Core" version="[13.0.0,14.0.0)" />
+        <dependency id="Hangfire.AspNetCore" version="[1.8.15,2.0.0)" />
+        <dependency id="Hangfire.SqlServer" version="[1.8.15,2.0.0)" />
       </group>
     </dependencies>
     <contentFiles>

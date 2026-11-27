@@ -8,6 +8,28 @@
         <description>Create draft language versions and optionally translate their language-specific text properties with an AI or translation provider.</description>
         <enable>Enable AI translation</enable>
         <translationService>Translation service</translationService>
+        <activeTranslationProvider>Provider used for translation</activeTranslationProvider>
+        <noProvider>None</noProvider>
+        <providerConfigurations>AI provider configurations</providerConfigurations>
+        <providerColumn>Provider</providerColumn>
+        <providerStatusColumn>Status</providerStatusColumn>
+        <providerActionsColumn>Actions</providerActionsColumn>
+        <activeProviderStatus>Selected</activeProviderStatus>
+        <inactiveProviderStatus>Configured</inactiveProviderStatus>
+        <noProviderConfigurations>No provider configurations have been added.</noProviderConfigurations>
+        <addProviderConfiguration>Add provider configuration</addProviderConfiguration>
+        <selectProvider>Select provider</selectProvider>
+        <addProvider>Add provider</addProvider>
+        <removeProvider>Remove</removeProvider>
+        <editProvider>Edit</editProvider>
+        <deleteProvider>Delete</deleteProvider>
+        <cancel>Cancel</cancel>
+        <saveProviderConfiguration>Save provider</saveProviderConfiguration>
+        <saveProviderError>The provider configuration could not be saved. Please try again.</saveProviderError>
+        <deleteProviderError>The provider configuration could not be deleted. Please try again.</deleteProviderError>
+        <addProviderDialogTitle>Add provider configuration</addProviderDialogTitle>
+        <editProviderDialogTitle>Edit provider configuration</editProviderDialogTitle>
+        <confirmDeleteProvider>Delete the {0} configuration? If it is selected, AI translation will be disabled.</confirmDeleteProvider>
         <apiKey>API key</apiKey>
         <preconfiguredHelp>Leave the masked value unchanged to keep the saved key, or enter a new key.</preconfiguredHelp>
         <azureRegion>Azure region</azureRegion>
@@ -30,7 +52,7 @@
         <deeplGuide>DeepL: create an API key in the DeepL account settings. The free service uses the prefilled api-free.deepl.com endpoint.</deeplGuide>
         <groqGuide>GroqCloud: create an API key in the Groq console. Use the prefilled endpoint and choose a model available to your account.</groqGuide>
         <otherGuide>Other: enter an OpenAI-compatible chat-completions endpoint, API key, and model. The endpoint must accept the standard chat-completions request format.</otherGuide>
-        <generalGuide>Keys are stored in the CMS settings store. Keep this page restricted to trusted CMS administrators.</generalGuide>
+        <generalGuide>Provider API keys are encrypted in the CMS settings store. Rotate provider keys frequently and use short-lived keys for a major translation operation. Prefer free tiers when practical; they may rate-limit large jobs, so translate one page and one language at a time when using a free tier. Keep this page restricted to trusted CMS administrators.</generalGuide>
       </cheapskateaitranslator>
     </plugins>
   </language>

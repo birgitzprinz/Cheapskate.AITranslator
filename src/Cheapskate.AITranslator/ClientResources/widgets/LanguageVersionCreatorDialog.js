@@ -121,14 +121,17 @@ define([
                 style: "margin-top: 4px;"
             }, header);
 
-            var missingLanguages = (data.languages || []).filter(function (l) {
-                return !l.existsOnContent && !l.isMasterLanguage;
+            var targetLanguages = (data.languages || []).filter(function (language) {
+                return !language.isMasterLanguage;
+            });
+            var missingLanguages = targetLanguages.filter(function (language) {
+                return !language.existsOnContent;
             });
 
-            if (missingLanguages.length === 0) {
+            if (targetLanguages.length === 0) {
                 domConstruct.create("div", {
                     innerHTML: "<div style='background: #eef9e8; color: #2e7d32; border: 1px solid #c8e6c9; padding: 12px; border-radius: 4px; margin-bottom: 16px;'>" +
-                        "<strong>" + i18n.allLanguagesExist + "</strong> " + i18n.noNewDrafts + "</div>"
+                        "<strong>" + i18n.allLanguagesExist + "</strong> " + i18n.noTargetLanguages + "</div>"
                 }, this._container);
 
                 var closeFooter = domConstruct.create("div", {
@@ -145,6 +148,13 @@ define([
                     this.hide();
                 }));
                 return;
+            }
+
+            if (missingLanguages.length === 0) {
+                domConstruct.create("div", {
+                    innerHTML: "<div style='background: #eef9e8; color: #2e7d32; border: 1px solid #c8e6c9; padding: 10px 12px; border-radius: 4px; margin-bottom: 12px;'>" +
+                        "<strong>" + i18n.allLanguagesExist + "</strong> " + i18n.rootLanguagesExistRecursiveNote + "</div>"
+                }, this._container);
             }
 
             var form = domConstruct.create("div", { style: "margin-bottom: 16px;" }, this._container);
@@ -165,7 +175,7 @@ define([
             }, allOptionDiv);
             domConstruct.create("label", {
                 for: "lang_all_" + this.id,
-                innerHTML: " <strong>" + i18n.allMissingLanguages + "</strong> (" + missingLanguages.map(function(l){ return l.languageId; }).join(", ") + ")",
+                innerHTML: " <strong>" + i18n.allTargetLanguages + "</strong> (" + targetLanguages.map(function(language){ return language.languageId; }).join(", ") + ")",
                 style: "margin-left: 6px; cursor: pointer;"
             }, allOptionDiv);
 
@@ -187,10 +197,10 @@ define([
                 style: "padding: 4px 8px; border-radius: 3px; border: 1px solid #ccc;"
             }, specificOptionDiv);
 
-            missingLanguages.forEach(function (l) {
+            targetLanguages.forEach(function (l) {
                 domConstruct.create("option", {
                     value: l.languageId,
-                    innerHTML: l.displayName + " (" + l.languageId + ")"
+                    innerHTML: l.displayName + " (" + l.languageId + ")" + (l.existsOnContent ? " - " + i18n.existsOnSelectedContent : "")
                 }, this._langSelect);
             }, this);
 
@@ -199,16 +209,87 @@ define([
             }));
 
             var linkedContentsOption = domConstruct.create("label", {
+                title: i18n.includeLinkedContentsTooltip,
                 style: "display: block; margin-top: 12px; cursor: pointer;"
             }, form);
             this._linkedContentsCheckbox = domConstruct.create("input", {
                 type: "checkbox",
                 checked: false,
+                title: i18n.includeLinkedContentsTooltip,
                 style: "margin-right: 6px;"
             }, linkedContentsOption);
             domConstruct.create("span", {
                 innerHTML: i18n.includeLinkedContents
             }, linkedContentsOption);
+
+            var linkedCatalogContentsOption = domConstruct.create("label", {
+                title: i18n.includeLinkedCatalogContentsTooltip,
+                style: "display: block; margin-top: 8px; cursor: pointer;"
+            }, form);
+            this._linkedCatalogContentsCheckbox = domConstruct.create("input", {
+                type: "checkbox",
+                checked: false,
+                title: i18n.includeLinkedCatalogContentsTooltip,
+                style: "margin-right: 6px;"
+            }, linkedCatalogContentsOption);
+            domConstruct.create("span", {
+                innerHTML: i18n.includeLinkedCatalogContents
+            }, linkedCatalogContentsOption);
+
+            var childPagesOption = domConstruct.create("label", {
+                title: i18n.includeChildPagesTooltip,
+                style: "display: block; margin-top: 8px; cursor: pointer;"
+            }, form);
+            this._childPagesCheckbox = domConstruct.create("input", {
+                type: "checkbox",
+                checked: false,
+                title: i18n.includeChildPagesTooltip,
+                style: "margin-right: 6px;"
+            }, childPagesOption);
+            domConstruct.create("span", {
+                innerHTML: i18n.includeChildPages
+            }, childPagesOption);
+
+            var projectOptions = data.projects || [];
+            var projectOption = domConstruct.create("div", {
+                style: "margin-top: 14px;"
+            }, form);
+            domConstruct.create("label", {
+                innerHTML: i18n.targetProject,
+                title: i18n.targetProjectTooltip,
+                style: "display: block; margin-bottom: 4px;"
+            }, projectOption);
+            this._projectSelect = domConstruct.create("select", {
+                title: i18n.targetProjectTooltip,
+                style: "width: 100%; padding: 5px 8px; border-radius: 3px; border: 1px solid #ccc;"
+            }, projectOption);
+            domConstruct.create("option", {
+                value: "",
+                innerHTML: i18n.noProject
+            }, this._projectSelect);
+            projectOptions.forEach(function (project) {
+                domConstruct.create("option", {
+                    value: String(project.id),
+                    innerHTML: project.name
+                }, this._projectSelect);
+            }, this);
+
+            var createProjectOption = domConstruct.create("label", {
+                title: i18n.createNewProjectTooltip,
+                style: "display: block; margin-top: 8px; cursor: pointer;"
+            }, form);
+            this._createProjectCheckbox = domConstruct.create("input", {
+                type: "checkbox",
+                checked: false,
+                title: i18n.createNewProjectTooltip,
+                style: "margin-right: 6px;"
+            }, createProjectOption);
+            domConstruct.create("span", {
+                innerHTML: i18n.createNewProject
+            }, createProjectOption);
+            on(this._createProjectCheckbox, "change", lang.hitch(this, function () {
+                this._projectSelect.disabled = this._createProjectCheckbox.checked;
+            }));
 
             // Info Box
             domConstruct.create("div", {
@@ -298,15 +379,29 @@ define([
             this._submitBtn.style.opacity = "0.7";
 
             domStyle.set(this._statusMessageDiv, "display", "block");
-            this._statusMessageDiv.innerHTML = "<div style='color: #0070d2; font-style: italic;'>" + i18n.processingDrafts + "</div>";
+            domConstruct.empty(this._statusMessageDiv);
+            domConstruct.create("div", {
+                innerHTML: i18n.processingDrafts,
+                style: "color: #0070d2; font-style: italic; margin-bottom: 8px;"
+            }, this._statusMessageDiv);
+            domConstruct.create("progress", {
+                style: "display: block; width: 100%; height: 18px;"
+            }, this._statusMessageDiv);
 
             var payload = {
                 contentLink: this.contentLink,
                 allLanguages: isAll,
                 targetLanguages: targetLanguages,
                 includeLinkedContents: !!this._linkedContentsCheckbox.checked,
+                includeChildPages: !!this._childPagesCheckbox.checked,
+                includeLinkedCatalogContents: !!this._linkedCatalogContentsCheckbox.checked,
                 useAiTranslation: !!(this._aiCheckbox && this._aiCheckbox.checked),
-                tone: this._toneSelect ? this._toneSelect.value : "Neutral"
+                tone: this._toneSelect ? this._toneSelect.value : "Neutral",
+                projectId: !(this._createProjectCheckbox && this._createProjectCheckbox.checked)
+                    && this._projectSelect && this._projectSelect.value
+                    ? parseInt(this._projectSelect.value, 10)
+                    : null,
+                createNewProject: !!(this._createProjectCheckbox && this._createProjectCheckbox.checked)
             };
 
             xhr.post("/api/cheapskate/ai-translator/language-version-creator/create", {
@@ -337,9 +432,14 @@ define([
 
         _pollTranslationJobs: function (jobIds) {
             if (!jobIds.length) {
+                if (this._statusMessageDiv) {
+                    this._statusMessageDiv.textContent = i18n.aiTranslationNoWork;
+                }
+                if (this._translationProgress) {
+                    this._translationProgress.style.display = "none";
+                }
                 return;
             }
-            var pending = jobIds.length;
             var poll = lang.hitch(this, function () {
                 var requests = jobIds.map(function (jobId) {
                     return xhr.get("/api/cheapskate/ai-translator/language-version-creator/translation-status/" + jobId, {
@@ -348,16 +448,47 @@ define([
                     });
                 });
                 Promise.all(requests).then(lang.hitch(this, function (statuses) {
-                    pending = statuses.filter(function (status) {
+                    var pending = statuses.filter(function (status) {
                         return status.state === 0 || status.state === 1 || status.state === "Queued" || status.state === "Running";
                     }).length;
+                    var total = statuses.reduce(function (sum, status) {
+                        return sum + (status.total || 0);
+                    }, 0);
+                    var translated = statuses.reduce(function (sum, status) {
+                        return sum + (status.translated || 0);
+                    }, 0);
+                    var applied = statuses.reduce(function (sum, status) {
+                        return sum + (status.completed || 0);
+                    }, 0);
+                    var failed = statuses.filter(function (status) {
+                        return status.state === 3 || status.state === "Failed";
+                    });
+                    var completedJobs = statuses.every(function (status) {
+                        return status.state === 2 || status.state === "Completed";
+                    });
+                    if (this._translationProgress) {
+                        this._translationProgress.max = Math.max(total * 2, 1);
+                        this._translationProgress.value = completedJobs
+                            ? this._translationProgress.max
+                            : Math.min(translated + applied, total * 2);
+                    }
                     if (this._statusMessageDiv) {
-                        this._statusMessageDiv.innerHTML = pending ?
-                            "<div style='color: #0070d2; font-style: italic;'>" + this._format(i18n.aiTranslationRunning, pending) + "</div>" :
-                            "<div style='color: #2e7d32;'>" + i18n.aiTranslationCompleted + "</div>";
+                        if (pending) {
+                            this._statusMessageDiv.textContent = this._format(
+                                i18n.aiTranslationProgress,
+                                translated + " / " + total + " translated, " + applied + " / " + total + " applied");
+                        } else if (failed.length) {
+                            this._statusMessageDiv.textContent = this._format(i18n.aiTranslationFailed, failed.length);
+                        } else if (completedJobs) {
+                            this._statusMessageDiv.textContent = i18n.aiTranslationCompleted;
+                        }
                     }
                     if (pending) {
                         setTimeout(poll, 1500);
+                    }
+                }), lang.hitch(this, function () {
+                    if (this._statusMessageDiv) {
+                        this._statusMessageDiv.textContent = i18n.aiTranslationStatusError;
                     }
                 }));
             });
@@ -382,6 +513,22 @@ define([
             this._createStatCard(statsGrid, i18n.draftsCreated, result.totalCreated || 0, "#2e7d32", "#eef9e8");
             this._createStatCard(statsGrid, i18n.skipped, result.totalSkipped || 0, "#f57c00", "#fff3e0");
             this._createStatCard(statsGrid, i18n.failed, result.totalFailed || 0, "#c62828", "#fde8e8");
+
+            if (result.projectName) {
+                var projectMessage = domConstruct.create("div", {
+                    style: "margin-bottom: 12px;"
+                }, this._container);
+                projectMessage.textContent = i18n.projectCreated.replace("{0}", result.projectName);
+            }
+
+            this._statusMessageDiv = domConstruct.create("div", {
+                style: "margin: 12px 0 6px;"
+            }, this._container);
+            this._translationProgress = domConstruct.create("progress", {
+                max: 1,
+                value: 0,
+                style: "display: block; width: 100%; height: 18px; margin-bottom: 16px;"
+            }, this._container);
 
             if (result.items && result.items.length > 0) {
                 var tableContainer = domConstruct.create("div", {
@@ -435,6 +582,9 @@ define([
                         statusColor = "#888";
                     } else if (item.status === 2 || item.status === "SkippedDuplicateInRun") {
                         statusText = i18n.skippedDedup;
+                        statusColor = "#888";
+                    } else if (item.status === 4 || item.status === "SkippedCatalogContent") {
+                        statusText = i18n.skippedCatalogContent;
                         statusColor = "#888";
                     } else {
                         statusText = i18n.failedWithReason.replace("{0}", item.reason || i18n.error);

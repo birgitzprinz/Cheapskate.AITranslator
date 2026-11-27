@@ -1,12 +1,34 @@
 namespace Cheapskate.AITranslator.Models;
 
+// Retained for compatibility with previously persisted records; the encrypted-settings upgrade discards old provider keys.
 public enum AiTranslationProvider
 {
     GeminiFlashLite,
     AzureTranslator,
     DeepLFree,
     GroqCloud,
-    Other
+    Other,
+    None = 5
+}
+
+public static class AiTranslationProviderIds
+{
+    public const string GeminiFlashLite = "gemini-flash-lite";
+    public const string AzureTranslator = "azure-translator";
+    public const string DeepLFree = "deepl-free";
+    public const string GroqCloud = "groq-cloud";
+    public const string Other = "other";
+
+    public static string? FromLegacy(AiTranslationProvider provider) =>
+        provider switch
+        {
+            AiTranslationProvider.GeminiFlashLite => GeminiFlashLite,
+            AiTranslationProvider.AzureTranslator => AzureTranslator,
+            AiTranslationProvider.DeepLFree => DeepLFree,
+            AiTranslationProvider.GroqCloud => GroqCloud,
+            AiTranslationProvider.Other => Other,
+            _ => null
+        };
 }
 
 public enum TranslationTone
@@ -20,10 +42,13 @@ public enum TranslationTone
     Business
 }
 
+// Keep this legacy Dynamic Data Store shape unchanged so the upgrade can safely remove old stores.
 public sealed class AiTranslationSettings
 {
     public const string MaskedApiKey = "********";
     public const string GroqDefaultModel = "openai/gpt-oss-20b";
+    public const int DefaultMaxInputTokens = 8192;
+    public const int DefaultMaxOutputTokens = 2048;
 
     public bool Enabled { get; set; }
     public AiTranslationProvider Provider { get; set; } = AiTranslationProvider.GeminiFlashLite;
@@ -31,34 +56,100 @@ public sealed class AiTranslationSettings
     public string ApiKey { get; set; } = string.Empty;
     public string AzureRegion { get; set; } = string.Empty;
     public string Model { get; set; } = "gemini-3.5-flash-lite";
-    public int MaxInputTokens { get; set; } = 8192;
-    public int MaxOutputTokens { get; set; } = 2048;
+    public int MaxInputTokens { get; set; } = DefaultMaxInputTokens;
+    public int MaxOutputTokens { get; set; } = DefaultMaxOutputTokens;
     public bool ConserveApiCalls { get; set; } = true;
+    public bool ProviderConfigurationsMigrated { get; set; }
 
-    public void ApplyProviderDefaults(bool preserveModel = false)
-    {
-        switch (Provider)
-        {
-            case AiTranslationProvider.GeminiFlashLite:
-                Endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
-                if (!preserveModel || string.IsNullOrWhiteSpace(Model))
-                    Model = "gemini-3.5-flash-lite";
-                break;
-            case AiTranslationProvider.AzureTranslator:
-                Endpoint = "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0";
-                Model = string.Empty;
-                break;
-            case AiTranslationProvider.DeepLFree:
-                Endpoint = "https://api-free.deepl.com/v2/translate";
-                Model = string.Empty;
-                break;
-            case AiTranslationProvider.GroqCloud:
-                Endpoint = "https://api.groq.com/openai/v1/chat/completions";
-                if (!preserveModel || string.IsNullOrWhiteSpace(Model))
-                    Model = GroqDefaultModel;
-                break;
-        }
-    }
+}
+
+// Keep this legacy Dynamic Data Store shape unchanged so the upgrade can safely remove old stores.
+public sealed class AiTranslationProviderConfiguration
+{
+    public AiTranslationProvider Provider { get; set; }
+    public string Endpoint { get; set; } = string.Empty;
+    public string ApiKey { get; set; } = string.Empty;
+    public string AzureRegion { get; set; } = string.Empty;
+    public string Model { get; set; } = string.Empty;
+    public int MaxInputTokens { get; set; } = AiTranslationSettings.DefaultMaxInputTokens;
+    public int MaxOutputTokens { get; set; } = AiTranslationSettings.DefaultMaxOutputTokens;
+
+}
+
+public abstract class AiTranslationProviderSettings
+{
+    public string ApiKey { get; set; } = string.Empty;
+}
+
+public abstract class ChatCompletionProviderSettings : AiTranslationProviderSettings
+{
+    public string Endpoint { get; set; } = string.Empty;
+    public string Model { get; set; } = string.Empty;
+    public int MaxInputTokens { get; set; } = AiTranslationSettings.DefaultMaxInputTokens;
+    public int MaxOutputTokens { get; set; } = AiTranslationSettings.DefaultMaxOutputTokens;
+}
+
+public sealed class GeminiProviderSettings : ChatCompletionProviderSettings { }
+
+public sealed class GroqCloudProviderSettings : ChatCompletionProviderSettings { }
+
+public sealed class OpenAiCompatibleProviderSettings : ChatCompletionProviderSettings { }
+
+public sealed class AzureTranslatorProviderSettings : AiTranslationProviderSettings
+{
+    public string Endpoint { get; set; } = string.Empty;
+    public string AzureRegion { get; set; } = string.Empty;
+}
+
+public sealed class DeepLProviderSettings : AiTranslationProviderSettings
+{
+    public string Endpoint { get; set; } = string.Empty;
+}
+
+public sealed class AiTranslationProviderConfigurationModel
+{
+    public string? ProviderId { get; set; }
+    public string? ApiKey { get; set; }
+    public string? Endpoint { get; set; }
+    public string? AzureRegion { get; set; }
+    public string? Model { get; set; }
+    public int MaxInputTokens { get; set; } = AiTranslationSettings.DefaultMaxInputTokens;
+    public int MaxOutputTokens { get; set; } = AiTranslationSettings.DefaultMaxOutputTokens;
+}
+
+public sealed record AiTranslationProviderOption(string Id, string LocalizationKey);
+
+public sealed class AiTranslationSettingsPageModel
+{
+    public bool Enabled { get; set; }
+    public string ProviderId { get; set; } = string.Empty;
+    public bool ConserveApiCalls { get; set; } = true;
+    public List<AiTranslationProviderConfigurationModel> ProviderConfigurations { get; set; } = [];
+    public List<AiTranslationProviderOption> AvailableProviders { get; set; } = [];
+}
+
+public sealed class AiTranslationRuntimeSettings
+{
+    public bool Enabled { get; set; }
+    public string ProviderId { get; set; } = string.Empty;
+    public bool ConserveApiCalls { get; set; } = true;
+    public bool IsConfigured { get; set; }
+    public AiTranslationProviderSettings? ProviderSettings { get; set; }
+
+    public bool UsesChatCompletionApi => ProviderSettings is ChatCompletionProviderSettings;
+}
+
+public sealed class AiTranslationSettingsRecord
+{
+    public bool Enabled { get; set; }
+    public string ProviderId { get; set; } = string.Empty;
+    public bool ConserveApiCalls { get; set; } = true;
+}
+
+public sealed class AiTranslationProviderSettingsRecord
+{
+    public string ProviderId { get; set; } = string.Empty;
+    public string SettingsJson { get; set; } = string.Empty;
 }
 
 public sealed record TranslationWorkItem(
@@ -67,7 +158,13 @@ public sealed record TranslationWorkItem(
     string Language,
     string PropertyName,
     string SourceText,
-    TranslationTone Tone = TranslationTone.Neutral);
+    TranslationTone Tone = TranslationTone.Neutral,
+    int? ProjectId = null);
+
+public static class AiTranslationPropertyNames
+{
+    public const string ContentName = "$content-name";
+}
 
 public enum TranslationJobState
 {
@@ -82,6 +179,7 @@ public sealed class TranslationJobStatus
     public string JobId { get; init; } = string.Empty;
     public TranslationJobState State { get; set; }
     public int Total { get; set; }
+    public int Translated { get; set; }
     public int Completed { get; set; }
     public string? Error { get; set; }
 }

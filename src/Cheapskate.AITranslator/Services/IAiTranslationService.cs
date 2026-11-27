@@ -4,12 +4,19 @@ namespace Cheapskate.AITranslator.Services;
 
 public interface IAiTranslationSettingsService
 {
-    AiTranslationSettings Get();
-    void Save(AiTranslationSettings settings);
+    AiTranslationRuntimeSettings Get();
+    AiTranslationSettingsPageModel GetSettingsPage();
+    void Save(AiTranslationSettingsPageModel settings);
+    void SaveProviderConfiguration(AiTranslationProviderConfigurationModel configuration);
+    void DeleteProviderConfiguration(string providerId);
 }
 
 public interface ITranslationJobQueue
 {
-    string Enqueue(IReadOnlyCollection<TranslationWorkItem> items);
+    string Enqueue(
+        IReadOnlyCollection<TranslationWorkItem> items,
+        string pageId,
+        string sourceLanguage,
+        string targetLanguage);
     TranslationJobStatus? GetStatus(string jobId);
 }

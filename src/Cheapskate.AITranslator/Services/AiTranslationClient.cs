@@ -6,31 +6,34 @@ public interface IAiTranslationClient
 {
     Task<IReadOnlyDictionary<string, string>> TranslateAsync(
         IReadOnlyList<TranslationWorkItem> batch,
-        AiTranslationSettings settings,
+        AiTranslationRuntimeSettings settings,
         CancellationToken cancellationToken = default);
 }
 
 public sealed class AiTranslationClient : IAiTranslationClient
 {
-    private readonly IReadOnlyDictionary<AiTranslationProvider, IAiTranslationProviderClient> _providerClients;
+    private readonly IReadOnlyDictionary<string, IAiTranslationProvider> _providers;
 
-    public AiTranslationClient(IEnumerable<IAiTranslationProviderClient> providerClients)
+    public AiTranslationClient(IEnumerable<IAiTranslationProvider> providers)
     {
-        _providerClients = providerClients.ToDictionary(client => client.Provider);
+        _providers = providers.ToDictionary(provider => provider.Id, StringComparer.Ordinal);
     }
 
     public Task<IReadOnlyDictionary<string, string>> TranslateAsync(
         IReadOnlyList<TranslationWorkItem> batch,
-        AiTranslationSettings settings,
+        AiTranslationRuntimeSettings settings,
         CancellationToken cancellationToken = default)
     {
         if (batch.Count == 0)
             return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
 
-        if (!_providerClients.TryGetValue(settings.Provider, out var providerClient))
-            throw new InvalidOperationException($"No translation client is registered for provider '{settings.Provider}'.");
+        if (!_providers.TryGetValue(settings.ProviderId, out var provider))
+            throw new InvalidOperationException($"No translation provider is registered for '{settings.ProviderId}'.");
 
-        return providerClient.TranslateAsync(batch, settings, cancellationToken);
+        if (settings.ProviderSettings == null)
+            throw new InvalidOperationException($"Provider settings for '{settings.ProviderId}' are missing.");
+
+        return provider.TranslateAsync(batch, settings.ProviderSettings, cancellationToken);
     }
 
 }

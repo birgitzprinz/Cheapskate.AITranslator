@@ -106,8 +106,12 @@ public class LanguageVersionCreatorController : ControllerBase
             TargetLanguages = request.TargetLanguages ?? [],
             AllLanguages = request.AllLanguages,
             IncludeLinkedContents = request.IncludeLinkedContents,
+            IncludeChildPages = request.IncludeChildPages,
+            IncludeLinkedCatalogContents = request.IncludeLinkedCatalogContents,
             UseAiTranslation = request.UseAiTranslation,
-            Tone = request.Tone
+            Tone = request.Tone,
+            ProjectId = request.ProjectId,
+            CreateNewProject = request.CreateNewProject
         };
 
         try
@@ -143,7 +147,11 @@ public class LanguageVersionCreationApiRequest
     public List<string>? TargetLanguages { get; set; }
     public bool AllLanguages { get; set; }
     public bool IncludeLinkedContents { get; set; }
+    public bool IncludeChildPages { get; set; }
+    public bool IncludeLinkedCatalogContents { get; set; }
     public bool UseAiTranslation { get; set; }
+    public int? ProjectId { get; set; }
+    public bool CreateNewProject { get; set; }
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public TranslationTone Tone { get; set; }
 }

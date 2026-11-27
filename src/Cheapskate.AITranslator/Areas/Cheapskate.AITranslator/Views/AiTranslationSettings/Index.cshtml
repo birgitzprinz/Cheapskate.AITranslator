@@ -4,7 +4,7 @@
 @addTagHelper *, EPiServer.Shell.UI
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
 
-@model Cheapskate.AITranslator.Models.AiTranslationSettings
+@model Cheapskate.AITranslator.Models.AiTranslationSettingsPageModel
 @using EPiServer.Framework.Localization
 @{
     Layout = string.Empty;
@@ -19,16 +19,30 @@
     <title>@ViewData["Title"]</title>
     <style>
         body { font: 14px sans-serif; margin: 0; }
-        .ai-translator-content { padding: 32px; max-width: 760px; }
+        .ai-translator-content { padding: 32px; max-width: 900px; }
         label { display: block; margin-top: 16px; font-weight: 600; }
         input, select { width: 100%; padding: 7px; box-sizing: border-box; }
         input[type=checkbox] { width: auto; margin-right: 6px; }
-        button { margin-top: 22px; padding: 8px 18px; }
+        button { padding: 8px 18px; }
         .help { color: #666; font-weight: normal; font-size: 12px; }
         .setup-guide { margin-top: 24px; padding: 16px; background: #f4f6f8; border-left: 4px solid #5b6b7a; }
         .setup-guide p { margin: 8px 0 0; }
+        .provider-actions { display: flex; justify-content: flex-end; gap: 8px; margin: 16px 0 8px; }
+        .provider-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        .provider-table th, .provider-table td { border: 1px solid #c8c8c8; padding: 10px; text-align: left; }
+        .provider-table th { background: #f4f6f8; }
+        .provider-table td:last-child { white-space: nowrap; text-align: right; }
+        .provider-table button { margin-left: 6px; }
+        .provider-status-active { font-weight: 600; }
         .save-actions { margin-top: 24px; }
-        .save-actions button { margin-top: 0; }
+        .validation-summary-errors { color: #c62828; }
+        .provider-config-state { display: none; }
+        dialog { border: 1px solid #888; border-radius: 4px; max-width: 560px; width: calc(100% - 48px); padding: 24px; }
+        dialog::backdrop { background: rgb(0 0 0 / 45%); }
+        dialog h2 { margin: 0; }
+        .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+        .dialog-actions button { margin: 0; }
+        .provider-dialog-error, #provider-action-error { color: #c62828; }
     </style>
 </head>
 <body>
@@ -39,82 +53,462 @@
             <p class="description">@ls.GetString(localizationPath + "description")</p>
             <form action="/cheapskate/ai-translator/settings" method="post">
                 @Html.AntiForgeryToken()
+                <div asp-validation-summary="All" class="validation-summary-errors"></div>
                 <label><input asp-for="Enabled" type="checkbox" /> @ls.GetString(localizationPath + "enable")</label>
 
-                <div id="translation-settings">
-                    <label asp-for="Provider">@ls.GetString(localizationPath + "translationService")</label>
-                    <select asp-for="Provider" id="provider">
-                        <option value="GeminiFlashLite">@ls.GetString(localizationPath + "gemini")</option>
-                        <option value="AzureTranslator">@ls.GetString(localizationPath + "azure")</option>
-                        <option value="DeepLFree">@ls.GetString(localizationPath + "deepl")</option>
-                        <option value="GroqCloud">@ls.GetString(localizationPath + "groq")</option>
-                        <option value="Other">@ls.GetString(localizationPath + "other")</option>
-                    </select>
+                <label asp-for="ProviderId">@ls.GetString(localizationPath + "activeTranslationProvider")</label>
+                <select asp-for="ProviderId" id="provider">
+                    <option value="">@ls.GetString(localizationPath + "noProvider")</option>
+                    @foreach (var provider in Model.AvailableProviders)
+                    {
+                        <option value="@provider.Id">@ls.GetString(localizationPath + provider.LocalizationKey)</option>
+                    }
+                </select>
 
-                    <label asp-for="ApiKey">@ls.GetString(localizationPath + "apiKey")</label>
-                    <input id="ApiKey" name="ApiKey" value="@Model.ApiKey" type="password" autocomplete="off" />
-                    <span class="help">@ls.GetString(localizationPath + "preconfiguredHelp")</span>
-
-                    <div id="azure-settings">
-                        <label asp-for="AzureRegion">@ls.GetString(localizationPath + "azureRegion")</label>
-                        <input id="AzureRegion" name="AzureRegion" value="@Model.AzureRegion" autocomplete="off" />
-                        <span class="help">@ls.GetString(localizationPath + "azureRegionHelp")</span>
+                <section aria-labelledby="provider-list-title">
+                    <div class="provider-actions">
+                        <button id="add-provider" type="button">@ls.GetString(localizationPath + "addProvider")</button>
                     </div>
-
-                    <div id="other-settings">
-                        <label asp-for="Endpoint">@ls.GetString(localizationPath + "endpoint")</label>
-                        <input asp-for="Endpoint" />
+                    <table class="provider-table" aria-labelledby="provider-list-title">
+                        <caption id="provider-list-title">@ls.GetString(localizationPath + "providerConfigurations")</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">@ls.GetString(localizationPath + "providerColumn")</th>
+                                <th scope="col">@ls.GetString(localizationPath + "providerStatusColumn")</th>
+                                <th scope="col">@ls.GetString(localizationPath + "providerActionsColumn")</th>
+                            </tr>
+                        </thead>
+                        <tbody id="provider-table-body">
+                            @foreach (var configuration in Model.ProviderConfigurations)
+                            {
+                                <tr>
+                                    <td>@ls.GetString(localizationPath + Model.AvailableProviders.First(provider => provider.Id == configuration.ProviderId).LocalizationKey)</td>
+                                    <td>@(Model.ProviderId == configuration.ProviderId ? ls.GetString(localizationPath + "activeProviderStatus") : ls.GetString(localizationPath + "inactiveProviderStatus"))</td>
+                                    <td>
+                                    <button type="button" class="edit-provider" data-provider="@configuration.ProviderId">@ls.GetString(localizationPath + "editProvider")</button>
+                                    <button type="button" class="delete-provider" data-provider="@configuration.ProviderId">@ls.GetString(localizationPath + "deleteProvider")</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div id="provider-configurations" class="provider-config-state" aria-hidden="true">
+                        @for (var index = 0; index < Model.ProviderConfigurations.Count; index++)
+                        {
+                            var configuration = Model.ProviderConfigurations[index];
+                            <div class="provider-configuration" data-provider="@configuration.ProviderId">
+                                <input type="hidden" data-field="ProviderId" value="@configuration.ProviderId" />
+                                <input type="hidden" data-field="ApiKey" value="@configuration.ApiKey" />
+                                <input type="hidden" data-field="Endpoint" value="@configuration.Endpoint" />
+                                <input type="hidden" data-field="AzureRegion" value="@configuration.AzureRegion" />
+                                <input type="hidden" data-field="Model" value="@configuration.Model" />
+                                <input type="hidden" data-field="MaxInputTokens" value="@configuration.MaxInputTokens" />
+                                <input type="hidden" data-field="MaxOutputTokens" value="@configuration.MaxOutputTokens" />
+                            </div>
+                        }
                     </div>
+                </section>
 
-                    <div id="model-settings">
-                        <label asp-for="Model">@ls.GetString(localizationPath + "model")</label>
-                        <input asp-for="Model" />
-                        <label asp-for="MaxInputTokens">@ls.GetString(localizationPath + "maxInputTokens")</label>
-                        <input asp-for="MaxInputTokens" min="256" />
-                        <label asp-for="MaxOutputTokens">@ls.GetString(localizationPath + "maxOutputTokens")</label>
-                        <input asp-for="MaxOutputTokens" min="64" />
-                    </div>
+                <label><input asp-for="ConserveApiCalls" type="checkbox" /> @ls.GetString(localizationPath + "conserveApiCalls")</label>
 
-                    <label><input asp-for="ConserveApiCalls" type="checkbox" /> @ls.GetString(localizationPath + "conserveApiCalls")</label>
+                <section class="setup-guide" aria-labelledby="setup-guide-title">
+                    <strong id="setup-guide-title">@ls.GetString(localizationPath + "setupGuide")</strong>
+                    <p>@ls.GetString(localizationPath + "generalGuide")</p>
+                </section>
 
-                    <section class="setup-guide" aria-labelledby="setup-guide-title">
-                        <strong id="setup-guide-title">@ls.GetString(localizationPath + "setupGuide")</strong>
-                        <p id="provider-guide"></p>
-                        <p>@ls.GetString(localizationPath + "generalGuide")</p>
-                    </section>
-                </div>
                 <div class="save-actions">
                     <button type="submit">@ls.GetString(localizationPath + "save")</button>
                 </div>
             </form>
+
+            <dialog id="provider-dialog" aria-labelledby="provider-dialog-title">
+                <h2 id="provider-dialog-title"></h2>
+                <p id="provider-save-error" class="provider-dialog-error" role="alert" aria-live="assertive" hidden></p>
+                <label for="dialog-provider">@ls.GetString(localizationPath + "providerColumn")</label>
+                <select id="dialog-provider">
+                    <option value="">@ls.GetString(localizationPath + "selectProvider")</option>
+                    @foreach (var provider in Model.AvailableProviders)
+                    {
+                        <option value="@provider.Id">@ls.GetString(localizationPath + provider.LocalizationKey)</option>
+                    }
+                </select>
+                <p id="dialog-provider-guide" class="help" role="status" aria-live="polite" hidden></p>
+
+                <label for="dialog-api-key">@ls.GetString(localizationPath + "apiKey")</label>
+                <input id="dialog-api-key" type="password" autocomplete="new-password" />
+                <span class="help">@ls.GetString(localizationPath + "preconfiguredHelp")</span>
+
+                <div id="dialog-endpoint-field">
+                    <label for="dialog-endpoint">@ls.GetString(localizationPath + "endpoint")</label>
+                    <input id="dialog-endpoint" type="url" autocomplete="off" />
+                </div>
+                <div id="dialog-region-field">
+                    <label for="dialog-region">@ls.GetString(localizationPath + "azureRegion")</label>
+                    <input id="dialog-region" autocomplete="off" />
+                    <span class="help">@ls.GetString(localizationPath + "azureRegionHelp")</span>
+                </div>
+                <div id="dialog-model-field">
+                    <label for="dialog-model">@ls.GetString(localizationPath + "model")</label>
+                    <input id="dialog-model" />
+                </div>
+                <div id="dialog-token-limits-field" hidden>
+                    <label for="dialog-max-input">@ls.GetString(localizationPath + "maxInputTokens")</label>
+                    <input id="dialog-max-input" type="number" min="256" />
+                    <label for="dialog-max-output">@ls.GetString(localizationPath + "maxOutputTokens")</label>
+                    <input id="dialog-max-output" type="number" min="64" />
+                </div>
+
+                <div class="dialog-actions">
+                    <button id="dialog-cancel" type="button">@ls.GetString(localizationPath + "cancel")</button>
+                    <button id="dialog-save" type="button">@ls.GetString(localizationPath + "saveProviderConfiguration")</button>
+                </div>
+            </dialog>
+
+            <div id="provider-ui-text" hidden
+                 data-none="@ls.GetString(localizationPath + "noProviderConfigurations")"
+                 data-active="@ls.GetString(localizationPath + "activeProviderStatus")"
+                 data-inactive="@ls.GetString(localizationPath + "inactiveProviderStatus")"
+                 data-delete-confirm="@ls.GetString(localizationPath + "confirmDeleteProvider")"
+                 data-save-error="@ls.GetString(localizationPath + "saveProviderError")"
+                 data-delete-error="@ls.GetString(localizationPath + "deleteProviderError")"
+                 data-dialog-add="@ls.GetString(localizationPath + "addProviderDialogTitle")"
+                 data-dialog-edit="@ls.GetString(localizationPath + "editProviderDialogTitle")"></div>
+            <p id="provider-action-error" role="alert" hidden></p>
         </main>
     </platform-navigation-wrapper>
     <script>
         (function () {
-            var provider = document.getElementById("provider");
-            var other = document.getElementById("other-settings");
-            var modelSettings = document.getElementById("model-settings");
-            var azure = document.getElementById("azure-settings");
+            var form = document.querySelector("form");
             var enabled = document.getElementById("Enabled");
-            var translationSettings = document.getElementById("translation-settings");
-            var providerGuide = document.getElementById("provider-guide");
-            var guides = {
-                GeminiFlashLite: "@Html.Raw(ls.GetString(localizationPath + "geminiGuide"))",
-                AzureTranslator: "@Html.Raw(ls.GetString(localizationPath + "azureGuide"))",
-                DeepLFree: "@Html.Raw(ls.GetString(localizationPath + "deeplGuide"))",
-                GroqCloud: "@Html.Raw(ls.GetString(localizationPath + "groqGuide"))",
-                Other: "@Html.Raw(ls.GetString(localizationPath + "otherGuide"))"
+            var provider = document.getElementById("provider");
+            var addProvider = document.getElementById("add-provider");
+            var tableBody = document.getElementById("provider-table-body");
+            var configurations = document.getElementById("provider-configurations");
+            var providerActionError = document.getElementById("provider-action-error");
+            var providerSaveError = document.getElementById("provider-save-error");
+            var dialog = document.getElementById("provider-dialog");
+            var dialogTitle = document.getElementById("provider-dialog-title");
+            var dialogProvider = document.getElementById("dialog-provider");
+            var dialogProviderGuide = document.getElementById("dialog-provider-guide");
+            var uiText = document.getElementById("provider-ui-text").dataset;
+            var fields = {
+                ApiKey: document.getElementById("dialog-api-key"),
+                Endpoint: document.getElementById("dialog-endpoint"),
+                AzureRegion: document.getElementById("dialog-region"),
+                Model: document.getElementById("dialog-model"),
+                MaxInputTokens: document.getElementById("dialog-max-input"),
+                MaxOutputTokens: document.getElementById("dialog-max-output")
             };
-            function update() {
-                translationSettings.style.display = enabled.checked ? "block" : "none";
-                other.style.display = provider.value === "Other" ? "block" : "none";
-                modelSettings.style.display = ["GeminiFlashLite", "GroqCloud", "Other"].indexOf(provider.value) >= 0 ? "block" : "none";
-                azure.style.display = provider.value === "AzureTranslator" ? "block" : "none";
-                providerGuide.textContent = guides[provider.value] || "";
+            var guides = {
+                "gemini-flash-lite": "@Html.Raw(ls.GetString(localizationPath + "geminiGuide"))",
+                "azure-translator": "@Html.Raw(ls.GetString(localizationPath + "azureGuide"))",
+                "deepl-free": "@Html.Raw(ls.GetString(localizationPath + "deeplGuide"))",
+                "groq-cloud": "@Html.Raw(ls.GetString(localizationPath + "groqGuide"))",
+                other: "@Html.Raw(ls.GetString(localizationPath + "otherGuide"))"
+            };
+            var providerNames = {};
+            var editingProvider = null;
+
+            Array.prototype.forEach.call(provider.options, function (option) {
+                if (option.value) {
+                    providerNames[option.value] = option.text;
+                }
+            });
+
+            function hasProvider(name) {
+                return !!configurations.querySelector('.provider-configuration[data-provider="' + name + '"]');
             }
-            enabled.addEventListener("change", update);
-            provider.addEventListener("change", update);
-            update();
+
+            function getConfiguration(name) {
+                return configurations.querySelector('.provider-configuration[data-provider="' + name + '"]');
+            }
+
+            function getValue(configuration, field) {
+                var input = configuration.querySelector('[data-field="' + field + '"]');
+                return input ? input.value : "";
+            }
+
+            function setValue(configuration, field, value) {
+                var input = configuration.querySelector('[data-field="' + field + '"]');
+                if (input) {
+                    input.value = value == null ? "" : value;
+                }
+            }
+
+            function renderTable() {
+                tableBody.replaceChildren();
+                if (!configurations.children.length) {
+                    var emptyRow = document.createElement("tr");
+                    var emptyCell = document.createElement("td");
+                    emptyCell.colSpan = 3;
+                    emptyCell.textContent = uiText.none;
+                    emptyRow.appendChild(emptyCell);
+                    tableBody.appendChild(emptyRow);
+                    return;
+                }
+
+                Array.prototype.forEach.call(configurations.children, function (configuration) {
+                    var name = getValue(configuration, "ProviderId");
+                    var row = document.createElement("tr");
+                    var providerCell = document.createElement("td");
+                    providerCell.textContent = providerNames[name] || name;
+                    var statusCell = document.createElement("td");
+                    statusCell.textContent = provider.value === name ? uiText.active : uiText.inactive;
+                    if (provider.value === name) {
+                        statusCell.className = "provider-status-active";
+                    }
+                    var actionsCell = document.createElement("td");
+                    var edit = document.createElement("button");
+                    edit.type = "button";
+                    edit.className = "edit-provider";
+                    edit.dataset.provider = name;
+                    edit.textContent = "@ls.GetString(localizationPath + "editProvider")";
+                    var remove = document.createElement("button");
+                    remove.type = "button";
+                    remove.className = "delete-provider";
+                    remove.dataset.provider = name;
+                    remove.textContent = "@ls.GetString(localizationPath + "deleteProvider")";
+                    actionsCell.appendChild(edit);
+                    actionsCell.appendChild(remove);
+                    row.appendChild(providerCell);
+                    row.appendChild(statusCell);
+                    row.appendChild(actionsCell);
+                    tableBody.appendChild(row);
+                });
+            }
+
+            function updateProviderChoices() {
+                Array.prototype.forEach.call(provider.options, function (option) {
+                    if (option.value) {
+                        option.disabled = !hasProvider(option.value);
+                    }
+                });
+                addProvider.disabled = !Array.prototype.some.call(dialogProvider.options, function (option) {
+                    return option.value && !hasProvider(option.value);
+                });
+                if (provider.value && !hasProvider(provider.value)) {
+                    provider.value = "";
+                    enabled.checked = false;
+                }
+                if (!provider.value) {
+                    enabled.checked = false;
+                    enabled.disabled = true;
+                } else {
+                    enabled.disabled = false;
+                }
+                renderTable();
+            }
+
+            function updateDialogFields() {
+                var name = dialogProvider.value;
+                dialogProviderGuide.textContent = guides[name] || "";
+                dialogProviderGuide.hidden = !guides[name];
+                document.getElementById("dialog-endpoint-field").hidden = name !== "other";
+                document.getElementById("dialog-region-field").hidden = name !== "azure-translator";
+                document.getElementById("dialog-model-field").hidden =
+                    ["gemini-flash-lite", "groq-cloud", "other"].indexOf(name) < 0;
+                document.getElementById("dialog-token-limits-field").hidden =
+                    ["gemini-flash-lite", "groq-cloud", "other"].indexOf(name) < 0;
+            }
+
+            function resetDialogFields(name) {
+                fields.ApiKey.value = "";
+                fields.Endpoint.value = "";
+                fields.AzureRegion.value = "";
+                fields.Model.value = name === "gemini-flash-lite"
+                    ? "gemini-3.5-flash-lite"
+                    : name === "groq-cloud" ? "openai/gpt-oss-20b" : "";
+                fields.MaxInputTokens.value = "8192";
+                fields.MaxOutputTokens.value = "2048";
+            }
+
+            function updateDialogProviderOptions() {
+                Array.prototype.forEach.call(dialogProvider.options, function (option) {
+                    option.disabled = !option.value
+                        || (!editingProvider && hasProvider(option.value))
+                        || (!!editingProvider && option.value !== editingProvider);
+                });
+            }
+
+            function openAddDialog() {
+                providerActionError.hidden = true;
+                providerSaveError.hidden = true;
+                editingProvider = null;
+                dialogTitle.textContent = uiText.dialogAdd;
+                dialogProvider.disabled = false;
+                updateDialogProviderOptions();
+                var available = Array.prototype.find.call(dialogProvider.options, function (option) {
+                    return option.value && !option.disabled;
+                });
+                if (!available) {
+                    return;
+                }
+                dialogProvider.value = available.value;
+                resetDialogFields(dialogProvider.value);
+                updateDialogFields();
+                dialog.showModal();
+            }
+
+            function openEditDialog(name) {
+                var configuration = getConfiguration(name);
+                if (!configuration) {
+                    return;
+                }
+                providerActionError.hidden = true;
+                providerSaveError.hidden = true;
+                editingProvider = name;
+                dialogTitle.textContent = uiText.dialogEdit;
+                dialogProvider.disabled = true;
+                updateDialogProviderOptions();
+                dialogProvider.value = name;
+                Object.keys(fields).forEach(function (field) {
+                    fields[field].value = getValue(configuration, field);
+                });
+                updateDialogFields();
+                dialog.showModal();
+            }
+
+            function createConfiguration(name) {
+                var configuration = document.createElement("div");
+                configuration.className = "provider-configuration";
+                configuration.dataset.provider = name;
+                ["ProviderId", "ApiKey", "Endpoint", "AzureRegion", "Model", "MaxInputTokens", "MaxOutputTokens"]
+                    .forEach(function (field) {
+                        var input = document.createElement("input");
+                        input.type = "hidden";
+                        input.dataset.field = field;
+                        configuration.appendChild(input);
+                    });
+                setValue(configuration, "ProviderId", name);
+                setValue(configuration, "MaxInputTokens", "8192");
+                setValue(configuration, "MaxOutputTokens", "2048");
+                configurations.appendChild(configuration);
+                return configuration;
+            }
+
+            function getAntiForgeryToken() {
+                return form.querySelector('input[name="__RequestVerificationToken"]').value;
+            }
+
+            function setConfigurationFromResponse(configuration, saved) {
+                var values = {
+                    ProviderId: saved.providerId,
+                    ApiKey: saved.apiKey,
+                    Endpoint: saved.endpoint,
+                    AzureRegion: saved.azureRegion,
+                    Model: saved.model,
+                    MaxInputTokens: saved.maxInputTokens,
+                    MaxOutputTokens: saved.maxOutputTokens
+                };
+                Object.keys(values).forEach(function (field) {
+                    setValue(configuration, field, values[field]);
+                });
+            }
+
+            async function saveProviderConfiguration() {
+                var name = editingProvider || dialogProvider.value;
+                if (!name || (!editingProvider && hasProvider(name))) {
+                    return;
+                }
+
+                var saveButton = document.getElementById("dialog-save");
+                var body = new URLSearchParams();
+                body.set("ProviderId", name);
+                Object.keys(fields).forEach(function (field) {
+                    body.set(field, fields[field].value);
+                });
+                saveButton.disabled = true;
+                providerActionError.hidden = true;
+                try {
+                    var response = await fetch(form.action + "/providers", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                            "RequestVerificationToken": getAntiForgeryToken()
+                        },
+                        body: body.toString()
+                    });
+                    if (!response.ok) {
+                        throw new Error(uiText.saveError);
+                    }
+
+                    var saved = await response.json();
+                    var configuration = getConfiguration(name) || createConfiguration(name);
+                    setConfigurationFromResponse(configuration, saved);
+                    if (!provider.value && configurations.children.length === 1) {
+                        provider.value = name;
+                    }
+                    dialog.close();
+                    updateProviderChoices();
+                } catch (error) {
+                    providerSaveError.textContent = uiText.saveError;
+                    providerSaveError.hidden = false;
+                } finally {
+                    saveButton.disabled = false;
+                }
+            }
+
+            addProvider.addEventListener("click", openAddDialog);
+            dialogProvider.addEventListener("change", function () {
+                resetDialogFields(dialogProvider.value);
+                updateDialogFields();
+            });
+            document.getElementById("dialog-cancel").addEventListener("click", function () {
+                dialog.close();
+            });
+            document.getElementById("dialog-save").addEventListener("click", saveProviderConfiguration);
+
+            tableBody.addEventListener("click", async function (event) {
+                var button = event.target.closest("button[data-provider]");
+                if (!button) {
+                    return;
+                }
+                var name = button.dataset.provider;
+                if (button.classList.contains("edit-provider")) {
+                    openEditDialog(name);
+                    return;
+                }
+                if (button.classList.contains("delete-provider")) {
+                    var confirmation = uiText.deleteConfirm.replace("{0}", providerNames[name] || name);
+                    if (!window.confirm(confirmation)) {
+                        return;
+                    }
+                    providerActionError.hidden = true;
+                    try {
+                        var response = await fetch(form.action + "/providers/" + encodeURIComponent(name), {
+                            method: "DELETE",
+                            headers: {
+                                "RequestVerificationToken": getAntiForgeryToken()
+                            }
+                        });
+                        if (!response.ok) {
+                            throw new Error(uiText.deleteError);
+                        }
+
+                        var wasActive = provider.value === name;
+                        var configuration = getConfiguration(name);
+                        if (configuration) {
+                            configuration.remove();
+                        }
+                        if (wasActive) {
+                            provider.value = "";
+                            enabled.checked = false;
+                        }
+                        updateProviderChoices();
+                    } catch (error) {
+                        providerActionError.textContent = uiText.deleteError;
+                        providerActionError.hidden = false;
+                    }
+                }
+            });
+
+            provider.addEventListener("change", updateProviderChoices);
+            Array.prototype.forEach.call(dialogProvider.options, function (option) {
+                if (option.value) {
+                    providerNames[option.value] = option.text;
+                }
+            });
+            updateProviderChoices();
         }());
     </script>
     @ClientResources.RenderResources("admin", new[] { ClientResourceType.Script })
