@@ -19,7 +19,7 @@ This package is compatible with CMS versions `>= 12.0.0` and `< 13.0.0`. CMS 13 
 Install the package into the Optimizely CMS web project:
 
 ```powershell
-dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.1.0
+dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.1.1
 dotnet restore .\YourCmsProject.csproj
 dotnet build .\YourCmsProject.csproj
 ```
