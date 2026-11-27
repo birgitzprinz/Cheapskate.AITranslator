@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Cheapskate.AITranslator.Models;
@@ -6,17 +7,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Cheapskate.AITranslator.Services;
 
-public interface IAiTranslationProviderClient
-{
-    AiTranslationProvider Provider { get; }
-
-    Task<IReadOnlyDictionary<string, string>> TranslateAsync(
-        IReadOnlyList<TranslationWorkItem> batch,
-        AiTranslationSettings settings,
-        CancellationToken cancellationToken = default);
-}
-
-public abstract class ChatCompletionTranslationProviderClient : IAiTranslationProviderClient
+public abstract class ChatCompletionTranslationProviderClient<TSettings> : AiTranslationProviderBase<TSettings>
+    where TSettings : ChatCompletionProviderSettings
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger _logger;
@@ -27,11 +19,9 @@ public abstract class ChatCompletionTranslationProviderClient : IAiTranslationPr
         _logger = logger;
     }
 
-    public abstract AiTranslationProvider Provider { get; }
-
-    public async Task<IReadOnlyDictionary<string, string>> TranslateAsync(
+    public override async Task<IReadOnlyDictionary<string, string>> TranslateAsync(
         IReadOnlyList<TranslationWorkItem> batch,
-        AiTranslationSettings settings,
+        TSettings settings,
         CancellationToken cancellationToken = default)
     {
         var entries = batch.Select(item => new { id = item.PropertyName + "|" + item.ContentLink, text = item.SourceText }).ToArray();
@@ -39,47 +29,58 @@ public abstract class ChatCompletionTranslationProviderClient : IAiTranslationPr
         var predictedOutputTokens = settings.MaxOutputTokens;
         _logger.LogInformation(
             "AI translation request: provider {Provider}, model {Model}, batch size {BatchSize}, configured MaxOutputTokens {ConfiguredMaxOutputTokens}, computed max_tokens {ComputedMaxTokens}",
-            Provider,
+            Id,
             settings.Model,
             batch.Count,
             settings.MaxOutputTokens,
             predictedOutputTokens);
         using var request = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
-        request.Content = new StringContent(JsonSerializer.Serialize(new
+        var requestPayload = new Dictionary<string, object?>
         {
-            model = settings.Model,
-            messages = new[] { new { role = "user", content = prompt } },
-            temperature = 0.1,
-            max_tokens = predictedOutputTokens
-        }), Encoding.UTF8, "application/json");
+            ["model"] = settings.Model,
+            ["messages"] = new[] { new { role = "user", content = prompt } },
+            ["temperature"] = 0.1,
+            ["max_tokens"] = predictedOutputTokens
+        };
+        if (UsesGroqGptOssReasoningControls(settings.Model))
+        {
+            requestPayload["reasoning_effort"] = "low";
+            requestPayload["include_reasoning"] = false;
+        }
+        else if (UsesGeminiThinkingControls(settings.Model))
+        {
+            requestPayload["reasoning_effort"] = "minimal";
+        }
+
+        request.Content = new StringContent(JsonSerializer.Serialize(requestPayload), Encoding.UTF8, "application/json");
 
         using var response = await _httpClientFactory.CreateClient().SendAsync(request, cancellationToken);
-        var responseContent = await AiTranslationHttpResponse.ReadAndValidateAsync(response, Provider, settings.Endpoint, _logger, cancellationToken);
+        var responseContent = await AiTranslationHttpResponse.ReadAndValidateAsync(response, Id, settings.Endpoint, _logger, cancellationToken);
         using var document = JsonDocument.Parse(responseContent);
         var choice = document.RootElement.GetProperty("choices")[0];
         var finishReason = choice.TryGetProperty("finish_reason", out var finishReasonElement)
             ? finishReasonElement.GetString()
             : null;
-        var content = choice.GetProperty("message").GetProperty("content").GetString() ?? "[]";
+        var content = choice.GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
         content = content.Trim().Trim('`');
         if (content.StartsWith("json", StringComparison.OrdinalIgnoreCase))
             content = content[4..].Trim();
 
-        _logger.LogWarning(
-            "AI translation provider {Provider} response payload: {ResponsePayload}",
-            Provider,
-            responseContent);
-        _logger.LogWarning(
-            "AI translation provider {Provider} message content: {MessageContent}",
-            Provider,
-            content);
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            _logger.LogError(
+                "AI translation provider {Provider} returned empty message content. Finish reason: {FinishReason}",
+                Id,
+                finishReason);
+            throw new InvalidOperationException($"AI translation provider '{Id}' returned empty message content.");
+        }
 
         if (string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning(
                 "AI translation provider {Provider} truncated its JSON response at the output token limit. Attempting to recover complete translation objects from the partial response.",
-                Provider);
+                Id);
         }
 
         var parsedTranslations = new List<(string Id, string Text)>();
@@ -127,20 +128,29 @@ public abstract class ChatCompletionTranslationProviderClient : IAiTranslationPr
             result[expectedId] = fallback.Text;
             _logger.LogWarning(
                 "AI translation provider {Provider} returned unexpected translation id {ReturnedId}; mapped it by batch order to {ExpectedId}.",
-                Provider,
+                Id,
                 fallback.Id,
                 expectedId);
         }
 
         _logger.LogInformation(
             "AI translation provider {Provider} returned {ReturnedCount} translation entries; matched {MatchedCount} of {ExpectedCount} requested entries. Returned ids: {ReturnedIds}",
-            Provider,
+            Id,
             parsedTranslations.Count,
             result.Count,
             expectedIds.Count,
             string.Join(", ", parsedTranslations.Select(item => item.Id)));
         return result;
     }
+
+    private bool UsesGroqGptOssReasoningControls(string model) =>
+        Id == AiTranslationProviderIds.GroqCloud
+        && (string.Equals(model, "openai/gpt-oss-20b", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(model, "openai/gpt-oss-120b", StringComparison.OrdinalIgnoreCase));
+
+    private bool UsesGeminiThinkingControls(string model) =>
+        Id == AiTranslationProviderIds.GeminiFlashLite
+        && model.StartsWith("gemini-3.", StringComparison.OrdinalIgnoreCase);
 
     private static IEnumerable<JsonElement> ParseTranslationEntries(string content)
     {
@@ -210,28 +220,42 @@ public abstract class ChatCompletionTranslationProviderClient : IAiTranslationPr
 public sealed class GeminiTranslationProviderClient(
     IHttpClientFactory httpClientFactory,
     ILogger<GeminiTranslationProviderClient> logger)
-    : ChatCompletionTranslationProviderClient(httpClientFactory, logger)
+    : ChatCompletionTranslationProviderClient<GeminiProviderSettings>(httpClientFactory, logger)
 {
-    public override AiTranslationProvider Provider => AiTranslationProvider.GeminiFlashLite;
+    public override string Id => AiTranslationProviderIds.GeminiFlashLite;
+    public override string LocalizationKey => "gemini";
+    public override GeminiProviderSettings CreateDefaultSettings() => new()
+    {
+        Endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        Model = "gemini-3.5-flash-lite"
+    };
 }
 
 public sealed class GroqTranslationProviderClient(
     IHttpClientFactory httpClientFactory,
     ILogger<GroqTranslationProviderClient> logger)
-    : ChatCompletionTranslationProviderClient(httpClientFactory, logger)
+    : ChatCompletionTranslationProviderClient<GroqCloudProviderSettings>(httpClientFactory, logger)
 {
-    public override AiTranslationProvider Provider => AiTranslationProvider.GroqCloud;
+    public override string Id => AiTranslationProviderIds.GroqCloud;
+    public override string LocalizationKey => "groq";
+    public override GroqCloudProviderSettings CreateDefaultSettings() => new()
+    {
+        Endpoint = "https://api.groq.com/openai/v1/chat/completions",
+        Model = AiTranslationSettings.GroqDefaultModel
+    };
 }
 
 public sealed class OtherTranslationProviderClient(
     IHttpClientFactory httpClientFactory,
     ILogger<OtherTranslationProviderClient> logger)
-    : ChatCompletionTranslationProviderClient(httpClientFactory, logger)
+    : ChatCompletionTranslationProviderClient<OpenAiCompatibleProviderSettings>(httpClientFactory, logger)
 {
-    public override AiTranslationProvider Provider => AiTranslationProvider.Other;
+    public override string Id => AiTranslationProviderIds.Other;
+    public override string LocalizationKey => "other";
+    public override OpenAiCompatibleProviderSettings CreateDefaultSettings() => new();
 }
 
-public sealed class AzureTranslationProviderClient : IAiTranslationProviderClient
+public sealed class AzureTranslationProviderClient : AiTranslationProviderBase<AzureTranslatorProviderSettings>
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<AzureTranslationProviderClient> _logger;
@@ -244,11 +268,16 @@ public sealed class AzureTranslationProviderClient : IAiTranslationProviderClien
         _logger = logger;
     }
 
-    public AiTranslationProvider Provider => AiTranslationProvider.AzureTranslator;
+    public override string Id => AiTranslationProviderIds.AzureTranslator;
+    public override string LocalizationKey => "azure";
+    public override AzureTranslatorProviderSettings CreateDefaultSettings() => new()
+    {
+        Endpoint = "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0"
+    };
 
-    public async Task<IReadOnlyDictionary<string, string>> TranslateAsync(
+    public override async Task<IReadOnlyDictionary<string, string>> TranslateAsync(
         IReadOnlyList<TranslationWorkItem> batch,
-        AiTranslationSettings settings,
+        AzureTranslatorProviderSettings settings,
         CancellationToken cancellationToken = default)
     {
         var endpoint = settings.Endpoint + (settings.Endpoint.Contains('?') ? "&" : "?") + "to=" + Uri.EscapeDataString(batch[0].Language);
@@ -267,7 +296,7 @@ public sealed class AzureTranslationProviderClient : IAiTranslationProviderClien
             !string.IsNullOrWhiteSpace(settings.AzureRegion));
         request.Content = new StringContent(JsonSerializer.Serialize(batch.Select(item => new { Text = item.SourceText })), Encoding.UTF8, "application/json");
         using var response = await _httpClientFactory.CreateClient().SendAsync(request, cancellationToken);
-        var responseContent = await AiTranslationHttpResponse.ReadAndValidateAsync(response, Provider, endpoint, _logger, cancellationToken);
+        var responseContent = await AiTranslationHttpResponse.ReadAndValidateAsync(response, Id, endpoint, _logger, cancellationToken);
         using var document = JsonDocument.Parse(responseContent);
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         for (var index = 0; index < batch.Count && index < document.RootElement.GetArrayLength(); index++)
@@ -279,7 +308,7 @@ public sealed class AzureTranslationProviderClient : IAiTranslationProviderClien
     }
 }
 
-public sealed class DeepLTranslationProviderClient : IAiTranslationProviderClient
+public sealed class DeepLTranslationProviderClient : AiTranslationProviderBase<DeepLProviderSettings>
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<DeepLTranslationProviderClient> _logger;
@@ -292,37 +321,116 @@ public sealed class DeepLTranslationProviderClient : IAiTranslationProviderClien
         _logger = logger;
     }
 
-    public AiTranslationProvider Provider => AiTranslationProvider.DeepLFree;
+    public override string Id => AiTranslationProviderIds.DeepLFree;
+    public override string LocalizationKey => "deepl";
+    public override DeepLProviderSettings CreateDefaultSettings() => new()
+    {
+        Endpoint = "https://api-free.deepl.com/v2/translate"
+    };
 
-    public async Task<IReadOnlyDictionary<string, string>> TranslateAsync(
+    public override async Task<IReadOnlyDictionary<string, string>> TranslateAsync(
         IReadOnlyList<TranslationWorkItem> batch,
-        AiTranslationSettings settings,
+        DeepLProviderSettings settings,
         CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue("DeepL-Auth-Key", settings.ApiKey);
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var batches = await DeepLRequestBatcher.BuildBatchesAsync(batch, cancellationToken);
+        foreach (var requestBatch in batches)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint);
+            request.Headers.Authorization = new AuthenticationHeaderValue("DeepL-Auth-Key", settings.ApiKey);
+            request.Content = DeepLRequestBatcher.CreateContent(requestBatch);
+            var requestBody = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            if (requestBody.Length > DeepLRequestBatcher.MaximumRequestBodyBytes)
+                throw new InvalidOperationException("The generated DeepL request exceeds its 128 KiB request body limit.");
+
+            using var response = await _httpClientFactory.CreateClient().SendAsync(request, cancellationToken);
+            var responseContent = await AiTranslationHttpResponse.ReadAndValidateAsync(response, Id, settings.Endpoint, _logger, cancellationToken);
+            using var document = JsonDocument.Parse(responseContent);
+            var translations = document.RootElement.GetProperty("translations");
+            for (var index = 0; index < requestBatch.Count && index < translations.GetArrayLength(); index++)
+                result[requestBatch[index].PropertyName + "|" + requestBatch[index].ContentLink] = translations[index].GetProperty("text").GetString() ?? string.Empty;
+        }
+
+        return result;
+    }
+}
+
+internal static class DeepLRequestBatcher
+{
+    public const int MaximumRequestBodyBytes = 128 * 1024;
+
+    public static async Task<IReadOnlyList<IReadOnlyList<TranslationWorkItem>>> BuildBatchesAsync(
+        IReadOnlyCollection<TranslationWorkItem> items,
+        CancellationToken cancellationToken)
+    {
+        if (items.Count == 0)
+            return [];
+
+        var batches = new List<IReadOnlyList<TranslationWorkItem>>();
+        var current = new List<TranslationWorkItem>();
+        foreach (var item in items)
+        {
+            current.Add(item);
+            if (await GetRequestBodyLengthAsync(current, cancellationToken) <= MaximumRequestBodyBytes)
+                continue;
+
+            current.RemoveAt(current.Count - 1);
+            if (current.Count > 0)
+                batches.Add(current.ToArray());
+
+            current = [item];
+            if (await GetRequestBodyLengthAsync(current, cancellationToken) > MaximumRequestBodyBytes)
+            {
+                throw new InvalidOperationException(
+                    $"DeepL cannot translate property '{item.PropertyName}' because its encoded request body exceeds the 128 KiB limit.");
+            }
+        }
+
+        if (current.Count > 0)
+            batches.Add(current);
+        return batches;
+    }
+
+    public static FormUrlEncodedContent CreateContent(IReadOnlyCollection<TranslationWorkItem> items)
+    {
         var form = new List<KeyValuePair<string, string>>
         {
-            new("target_lang", batch[0].Language.Split('-')[0].ToUpperInvariant())
+            new("target_lang", items.First().Language.Split('-')[0].ToUpperInvariant())
         };
-        form.AddRange(batch.Select(item => new KeyValuePair<string, string>("text", item.SourceText)));
-        request.Content = new FormUrlEncodedContent(form);
-        using var response = await _httpClientFactory.CreateClient().SendAsync(request, cancellationToken);
-        var responseContent = await AiTranslationHttpResponse.ReadAndValidateAsync(response, Provider, settings.Endpoint, _logger, cancellationToken);
-        using var document = JsonDocument.Parse(responseContent);
-        var translations = document.RootElement.GetProperty("translations");
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (var index = 0; index < batch.Count && index < translations.GetArrayLength(); index++)
-            result[batch[index].PropertyName + "|" + batch[index].ContentLink] = translations[index].GetProperty("text").GetString() ?? string.Empty;
-        return result;
+        form.AddRange(items.Select(item => new KeyValuePair<string, string>("text", item.SourceText)));
+        return new FormUrlEncodedContent(form);
+    }
+
+    private static async Task<int> GetRequestBodyLengthAsync(
+        IReadOnlyCollection<TranslationWorkItem> items,
+        CancellationToken cancellationToken)
+    {
+        using var content = CreateContent(items);
+        var bytes = await content.ReadAsByteArrayAsync(cancellationToken);
+        return bytes.Length;
     }
 }
 
 internal static class AiTranslationHttpResponse
 {
+    private static readonly string[] QuotaErrorMarkers =
+    [
+        "quota",
+        "resource_exhausted",
+        "insufficient_quota",
+        "billing_hard_limit",
+        "billing_limit",
+        "credits exhausted",
+        "credit balance",
+        "credit limit",
+        "out of credits",
+        "usage limit exceeded"
+    ];
+
     public static async Task<string> ReadAndValidateAsync(
         HttpResponseMessage response,
-        AiTranslationProvider provider,
+        string providerId,
         string endpoint,
         ILogger logger,
         CancellationToken cancellationToken)
@@ -332,14 +440,42 @@ internal static class AiTranslationHttpResponse
         {
             logger.LogError(
                 "AI translation request failed. Provider: {Provider}; StatusCode: {StatusCode}; Reason: {ReasonPhrase}; Endpoint: {Endpoint}; Response: {ResponseContent}",
-                provider,
+                providerId,
                 (int)response.StatusCode,
                 response.ReasonPhrase,
                 endpoint,
                 content);
+
+            if (IsQuotaExceeded(response.StatusCode, content))
+                throw new AiTranslationQuotaExceededException(providerId, response.StatusCode, content);
         }
 
         response.EnsureSuccessStatusCode();
         return content;
     }
+
+    private static bool IsQuotaExceeded(HttpStatusCode statusCode, string content)
+    {
+        if (statusCode is HttpStatusCode.TooManyRequests || (int)statusCode == 456)
+            return true;
+
+        return QuotaErrorMarkers.Any(marker => content.Contains(marker, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+public sealed class AiTranslationQuotaExceededException : HttpRequestException
+{
+    public AiTranslationQuotaExceededException(
+        string providerId,
+        HttpStatusCode statusCode,
+        string responseContent)
+        : base(
+            $"AI translation provider '{providerId}' reported quota exhaustion or rate limiting (HTTP {(int)statusCode}): {responseContent}",
+            null,
+            statusCode)
+    {
+        ProviderId = providerId;
+    }
+
+    public string ProviderId { get; }
 }

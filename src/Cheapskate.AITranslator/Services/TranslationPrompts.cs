@@ -9,11 +9,10 @@ using Cheapskate.AITranslator.Models;
 public static class TranslationPrompts
 {
     public const string ChatCompletionInstruction =
-        "Translate each text value into the target language. Return only a JSON array of objects with exactly two fields: the unchanged id and translated. Never return text, source, or any other field. " +
-        "Translate all natural-language prose, including every visible text node inside HTML or rich text. " +
-        "For HTML values, return the complete translated HTML value with the same tags, nesting, order, attributes, entities, URLs, file paths, CSS classes, identifiers, numbers, code, and placeholders unchanged. " +
-        "Never translate or remove tag names, attribute names, attribute values, URLs, technical tokens, or markup. Never summarize, shorten, omit, or truncate any text or HTML. " +
-        "Only visible natural-language text should change; values that represent selections, enums, or other structured data must remain unchanged.";
+        "Translate only natural-language prose in each text value into the target language. Return exactly one JSON array with one object per input and exactly two fields: copy id unchanged and put the complete translated value in translated. " +
+        "Return no Markdown, analysis, reasoning, explanation, or extra text. " +
+        "Preserve code and comments, programming syntax and identifiers, data keys and enums, markup and attributes, templates and placeholders, regular expressions, URLs and paths, proper nouns and official titles, brands, legal citations, serial numbers, SKUs, tracking codes, currency codes and symbols, scientific/chemical notation, SI symbols, cryptographic values, and hashes exactly. Do not localize names or brands unless an official localized form is explicitly provided. " +
+        "For HTML or rich text, preserve the complete value, tags, nesting, order, attributes, entities, and non-prose tokens; translate only visible natural-language text. Never summarize, omit, truncate, or reformat content.";
 
     public static string BuildChatCompletionPrompt(string language, TranslationTone tone, string serializedEntries) =>
         ChatCompletionInstruction + " Target language: " + language + ". Tone: " + tone + ".\n" + serializedEntries;

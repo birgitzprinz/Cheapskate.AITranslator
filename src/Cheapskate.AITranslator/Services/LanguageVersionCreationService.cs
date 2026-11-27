@@ -12,10 +12,14 @@ namespace Cheapskate.AITranslator.Services;
 
 public class LanguageVersionCreationService : ILanguageVersionCreationService
 {
+    private const string CommerceCatalogContentBaseTypeName = "EPiServer.Commerce.Catalog.ContentTypes.CatalogContentBase";
+    private const string CommerceCatalogSkipReason = "Commerce catalog content is excluded unless 'Translate linked catalog contents' is selected.";
+
     private readonly IContentRepository _contentRepository;
     private readonly IContentTypeRepository _contentTypeRepository;
     private readonly IContentVersionRepository _contentVersionRepository;
     private readonly ILanguageBranchRepository _languageBranchRepository;
+    private readonly ProjectRepository _projectRepository;
     private readonly IAiTranslationSettingsService _translationSettings;
     private readonly ITranslationJobQueue _translationJobs;
     private readonly ILogger<LanguageVersionCreationService> _logger;
@@ -25,6 +29,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         IContentTypeRepository contentTypeRepository,
         IContentVersionRepository contentVersionRepository,
         ILanguageBranchRepository languageBranchRepository,
+        ProjectRepository projectRepository,
         ILogger<LanguageVersionCreationService> logger,
         IAiTranslationSettingsService translationSettings,
         ITranslationJobQueue translationJobs)
@@ -33,6 +38,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         _contentTypeRepository = contentTypeRepository ?? throw new ArgumentNullException(nameof(contentTypeRepository));
         _contentVersionRepository = contentVersionRepository ?? throw new ArgumentNullException(nameof(contentVersionRepository));
         _languageBranchRepository = languageBranchRepository ?? throw new ArgumentNullException(nameof(languageBranchRepository));
+        _projectRepository = projectRepository ?? throw new ArgumentNullException(nameof(projectRepository));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _translationSettings = translationSettings ?? throw new ArgumentNullException(nameof(translationSettings));
         _translationJobs = translationJobs ?? throw new ArgumentNullException(nameof(translationJobs));
@@ -85,9 +91,11 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             ContentName = rootContent.Name,
             MasterLanguage = masterCulture.Name,
             Languages = languageOptions,
-            AiTranslationConfigured = aiSettings.Enabled
-                && !string.IsNullOrWhiteSpace(aiSettings.Endpoint)
-                && !string.IsNullOrWhiteSpace(aiSettings.ApiKey)
+            AiTranslationConfigured = aiSettings.Enabled && aiSettings.IsConfigured,
+            Projects = _projectRepository.List()
+                .OrderBy(project => project.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(project => new ProjectOptionDto { Id = project.ID, Name = project.Name })
+                .ToList()
         };
     }
 
@@ -107,12 +115,40 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             throw new InvalidOperationException("Language versions can only be created for localizable content.");
 
         var masterCulture = GetMasterCulture(rootContent);
-
         var targetCultures = ResolveTargetCultures(request, masterCulture);
         if (targetCultures.Count == 0)
         {
             _logger.LogInformation("No target languages to create for content {ContentLink}", request.ContentLink);
             return Task.FromResult(result);
+        }
+
+        if (IsCommerceCatalogContent(rootContent) && !request.IncludeLinkedCatalogContents)
+        {
+            var contentTypeName = _contentTypeRepository.Load(rootContent.ContentTypeID)?.Name ?? rootContent.GetType().Name;
+            foreach (var targetCulture in targetCultures)
+            {
+                result.Items.Add(new LanguageVersionItemResult
+                {
+                    ContentLink = rootContent.ContentLink,
+                    Name = rootContent.Name,
+                    Language = targetCulture.Name,
+                    ContentType = contentTypeName,
+                    Status = LanguageCreationStatus.SkippedCatalogContent,
+                    Reason = CommerceCatalogSkipReason
+                });
+            }
+
+            _logger.LogInformation(
+                "Commerce catalog content {ContentLink} was skipped for all target languages because linked catalog contents were not enabled",
+                rootContent.ContentLink);
+            return Task.FromResult(result);
+        }
+
+        var project = ResolveProject(request, rootContent);
+        if (project != null)
+        {
+            result.ProjectId = project.ID;
+            result.ProjectName = project.Name;
         }
 
         foreach (var targetCulture in targetCultures)
@@ -122,9 +158,26 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
 
             var visitedGuids = new HashSet<Guid>();
             var translationItems = new List<TranslationWorkItem>();
-            ProcessNode(rootContent, targetCulture, visitedGuids, result, translationItems, request.IncludeLinkedContents, request.UseAiTranslation, request.Tone);
+            ProcessNode(
+                rootContent,
+                targetCulture,
+                visitedGuids,
+                result,
+                translationItems,
+                request.IncludeLinkedContents,
+                request.IncludeChildPages,
+                request.IncludeLinkedCatalogContents,
+                request.UseAiTranslation,
+                request.Tone,
+                project?.ID);
             if (request.UseAiTranslation && translationItems.Count > 0)
-                result.TranslationJobIds.Add(_translationJobs.Enqueue(translationItems));
+            {
+                result.TranslationJobIds.Add(_translationJobs.Enqueue(
+                    translationItems,
+                    rootContent.ContentLink.ID.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    masterCulture.Name,
+                    targetCulture.Name));
+            }
         }
 
         return Task.FromResult(result);
@@ -137,8 +190,11 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         LanguageVersionCreationResult result,
         List<TranslationWorkItem> translationItems,
         bool includeLinkedContents,
+        bool includeChildPages,
+        bool includeLinkedCatalogContents,
         bool useAiTranslation,
-        TranslationTone tone)
+        TranslationTone tone,
+        int? projectId)
     {
         if (content == null)
         {
@@ -168,6 +224,24 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
 
         var contentType = _contentTypeRepository.Load(content.ContentTypeID);
         var contentTypeName = contentType?.Name ?? content.GetType().Name;
+
+        if (IsCommerceCatalogContent(content) && !includeLinkedCatalogContents)
+        {
+            result.Items.Add(new LanguageVersionItemResult
+            {
+                ContentLink = content.ContentLink,
+                Name = content.Name,
+                Language = targetCulture.Name,
+                ContentType = contentTypeName,
+                Status = LanguageCreationStatus.SkippedCatalogContent,
+                Reason = CommerceCatalogSkipReason
+            });
+            _logger.LogInformation(
+                "Commerce catalog content {ContentLink} was skipped for target language {Language}",
+                content.ContentLink,
+                targetCulture.Name);
+            return;
+        }
 
         // Check if language branch already exists
         var existingBranches = _contentRepository.GetLanguageBranches<IContent>(content.ContentLink);
@@ -205,8 +279,10 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                 if (string.IsNullOrEmpty(newBranch.Name) && !string.IsNullOrEmpty(content.Name))
                     newBranch.Name = content.Name;
                 var nodeTranslationItems = new List<TranslationWorkItem>();
-                CopyLanguageSpecificProperties(content, newBranch, contentType, nodeTranslationItems, targetCulture, useAiTranslation, tone);
-                _contentRepository.Save(newBranch, SaveAction.Save, AccessLevel.NoAccess);
+                CopyLanguageSpecificProperties(content, newBranch, contentType, nodeTranslationItems, targetCulture, useAiTranslation, tone, projectId);
+                var savedContentLink = _contentRepository.Save(newBranch, SaveAction.Save, AccessLevel.NoAccess);
+                if (projectId.HasValue)
+                    AddDraftToProject(projectId.Value, _contentRepository.Get<IContent>(savedContentLink));
                 translationItems.AddRange(nodeTranslationItems);
 
                 result.Items.Add(new LanguageVersionItemResult
@@ -247,11 +323,13 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             }
         }
 
-        if (includeLinkedContents)
+        if (includeLinkedContents || includeLinkedCatalogContents)
         {
             // Recursively traverse ContentAreas to find linked child and shared content.
-            TraverseContentAreas(content, targetCulture, visitedGuids, result, translationItems, includeLinkedContents, useAiTranslation, tone);
+            TraverseContentAreas(content, targetCulture, visitedGuids, result, translationItems, includeLinkedContents, includeChildPages, includeLinkedCatalogContents, useAiTranslation, tone, projectId);
         }
+        if (includeChildPages)
+            TraverseChildPages(content, targetCulture, visitedGuids, result, translationItems, includeLinkedContents, includeChildPages, includeLinkedCatalogContents, useAiTranslation, tone, projectId);
     }
 
     private static void MarkNonLanguageSpecificPropertiesAsLanguageSpecific(IContent content)
@@ -270,7 +348,8 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         List<TranslationWorkItem> translationItems,
         CultureInfo targetCulture,
         bool useAiTranslation,
-        TranslationTone tone)
+        TranslationTone tone,
+        int? projectId)
     {
         if (contentType == null || masterContent.Property == null || targetContent.Property == null)
             return;
@@ -279,6 +358,18 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         if (string.IsNullOrEmpty(targetContent.Name) && !string.IsNullOrEmpty(masterContent.Name))
         {
             targetContent.Name = masterContent.Name;
+        }
+
+        if (useAiTranslation && !string.IsNullOrWhiteSpace(masterContent.Name))
+        {
+            translationItems.Add(new TranslationWorkItem(
+                string.Empty,
+                targetContent.ContentLink,
+                targetCulture.Name,
+                AiTranslationPropertyNames.ContentName,
+                masterContent.Name,
+                tone,
+                projectId));
         }
 
         foreach (var targetProp in targetContent.Property.Where(property =>
@@ -338,7 +429,8 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                         targetCulture.Name,
                         targetProp.Name,
                         sourceText,
-                        tone));
+                        tone,
+                        projectId));
                 }
             }
             else
@@ -354,7 +446,8 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                     targetContent.ContentLink,
                     targetCulture,
                     translationItems,
-                    tone);
+                    tone,
+                    projectId);
             }
         }
     }
@@ -365,7 +458,8 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         ContentReference contentLink,
         CultureInfo targetCulture,
         List<TranslationWorkItem> translationItems,
-        TranslationTone tone)
+        TranslationTone tone,
+        int? projectId)
     {
         if (value is not BlockData block || block.Property == null)
             return;
@@ -408,7 +502,8 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                     targetCulture.Name,
                     nestedPath,
                     sourceText,
-                    tone));
+                    tone,
+                    projectId));
                 _logger.LogInformation("AI translation nested property queued: {PropertyPath}", nestedPath);
             }
 
@@ -418,7 +513,8 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                 contentLink,
                 targetCulture,
                 translationItems,
-                tone);
+                tone,
+                projectId);
         }
     }
 
@@ -500,8 +596,11 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         LanguageVersionCreationResult result,
         List<TranslationWorkItem> translationItems,
         bool includeLinkedContents,
+        bool includeChildPages,
+        bool includeLinkedCatalogContents,
         bool useAiTranslation,
-        TranslationTone tone)
+        TranslationTone tone,
+        int? projectId)
     {
         if (content.Property == null)
             return;
@@ -544,7 +643,21 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
 
                     if (childContent != null)
                     {
-                        ProcessNode(childContent, targetCulture, visitedGuids, result, translationItems, includeLinkedContents, useAiTranslation, tone);
+                        if (!includeLinkedContents && !IsCommerceCatalogContent(childContent))
+                            continue;
+
+                        ProcessNode(
+                            childContent,
+                            targetCulture,
+                            visitedGuids,
+                            result,
+                            translationItems,
+                            includeLinkedContents,
+                            includeChildPages,
+                            includeLinkedCatalogContents,
+                            useAiTranslation,
+                            tone,
+                            projectId);
                     }
                     else
                     {
@@ -554,6 +667,72 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             }
         }
     }
+
+    private void TraverseChildPages(
+        IContent content,
+        CultureInfo targetCulture,
+        HashSet<Guid> visitedGuids,
+        LanguageVersionCreationResult result,
+        List<TranslationWorkItem> translationItems,
+        bool includeLinkedContents,
+        bool includeChildPages,
+        bool includeLinkedCatalogContents,
+        bool useAiTranslation,
+        TranslationTone tone,
+        int? projectId)
+    {
+        if (content is not PageData)
+            return;
+
+        foreach (var childPage in _contentRepository.GetChildren<PageData>(content.ContentLink))
+        {
+            try
+            {
+                var masterChild = GetMasterContentForCloning(childPage.ContentLink, childPage);
+                ProcessNode(
+                    masterChild,
+                    targetCulture,
+                    visitedGuids,
+                    result,
+                    translationItems,
+                    includeLinkedContents,
+                    includeChildPages,
+                    includeLinkedCatalogContents,
+                    useAiTranslation,
+                    tone,
+                    projectId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to process child page {ContentLink} for language version creation", childPage.ContentLink);
+            }
+        }
+    }
+
+    private Project? ResolveProject(LanguageVersionCreationRequest request, IContent rootContent)
+    {
+        if (request.CreateNewProject && request.ProjectId.HasValue)
+            throw new InvalidOperationException("Choose an existing project or create a new project, not both.");
+
+        if (request.CreateNewProject)
+        {
+            var project = new Project
+            {
+                Name = $"{rootContent.Name}-translations-{DateTime.UtcNow.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}"
+            };
+            _projectRepository.Save(project);
+            return project;
+        }
+
+        if (!request.ProjectId.HasValue)
+            return null;
+
+        return _projectRepository.Get(request.ProjectId.Value)
+            ?? throw new InvalidOperationException($"Project '{request.ProjectId.Value}' was not found.");
+    }
+
+    private void AddDraftToProject(int projectId, IContent content) =>
+        ProjectItemHelper.SaveDraft(_projectRepository, projectId, content);
 
     private List<CultureInfo> ResolveTargetCultures(LanguageVersionCreationRequest request, CultureInfo masterCulture)
     {
@@ -636,6 +815,17 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
     private static bool IsExcludedProperty(IContent content, PropertyData property) =>
         string.Equals(content.ContentLink.ProviderName, "CatalogContent", StringComparison.OrdinalIgnoreCase)
         && string.Equals(property.Name, "SeoUri", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCommerceCatalogContent(IContent content)
+    {
+        for (var type = content.GetType(); type != null; type = type.BaseType)
+        {
+            if (string.Equals(type.FullName, CommerceCatalogContentBaseTypeName, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
 
     private static bool HasSelectionFactory(Type contentType, string propertyName)
     {
