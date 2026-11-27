@@ -297,7 +297,10 @@ public sealed class AiTranslationJobProcessor
         for (var index = 0; index < pathParts.Length; index++)
         {
             var currentProperty = properties[pathParts[index]];
-            if (currentProperty == null)
+            if (currentProperty == null
+                || !currentProperty.IsLanguageSpecific
+                || currentProperty.IsMetaData
+                || currentProperty.IsReadOnly)
                 return false;
 
             if (index == pathParts.Length - 1)
