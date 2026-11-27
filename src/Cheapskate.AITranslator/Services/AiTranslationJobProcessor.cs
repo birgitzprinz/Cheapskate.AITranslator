@@ -350,7 +350,10 @@ public sealed class AiTranslationJobProcessor
                 return false;
 
             var currentProperty = properties[propertyName];
-            if (currentProperty == null)
+            if (currentProperty == null
+                || !currentProperty.IsLanguageSpecific
+                || currentProperty.IsMetaData
+                || currentProperty.IsReadOnly)
                 return false;
 
             if (index == pathParts.Length - 1 && itemIndex < 0)
@@ -442,7 +445,10 @@ public sealed class AiTranslationJobProcessor
             }
 
             var currentProperty = properties[propertyName];
-            if (currentProperty == null)
+            if (currentProperty == null
+                || !currentProperty.IsLanguageSpecific
+                || currentProperty.IsMetaData
+                || currentProperty.IsReadOnly)
                 return false;
 
             rootProperty ??= currentProperty;

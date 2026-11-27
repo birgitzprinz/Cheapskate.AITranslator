@@ -274,7 +274,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                     content.ContentLink,
                     targetCulture);
                 var newBranch = CreateWritableContentClone(createdBranch);
-                MarkNonLanguageSpecificPropertiesAsLanguageSpecific(newBranch);
 
                 // Copy the master values before the initial draft save. Translation jobs run later
                 // and obtain a separate writable clone before updating individual properties.
@@ -332,15 +331,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         }
         if (includeChildPages)
             TraverseChildPages(content, targetCulture, visitedGuids, result, translationItems, includeLinkedContents, includeChildPages, includeLinkedCatalogContents, useAiTranslation, tone, projectId);
-    }
-
-    private static void MarkNonLanguageSpecificPropertiesAsLanguageSpecific(IContent content)
-    {
-        foreach (var property in content.Property)
-        {
-            if (!property.IsLanguageSpecific && !property.IsMetaData && !property.IsReadOnly)
-                property.IsLanguageSpecific = true;
-        }
     }
 
     private void CopyLanguageSpecificProperties(
@@ -513,7 +503,10 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                 continue;
             }
 
-            if (!IsNotTranslatable(property))
+            if (property.IsLanguageSpecific
+                && !property.IsMetaData
+                && !property.IsReadOnly
+                && !IsNotTranslatable(property))
             {
                 QueueTranslatableValue(
                     nestedValue,

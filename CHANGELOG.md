@@ -9,5 +9,6 @@ Ports the CMS 12 (1.x) feature set to the CMS 13 (2.x) line while retaining the 
 - Run translations as persistent SQL-backed Hangfire jobs with resumable checkpoints and live progress; provide administrator access to inspect failures and requeue failed jobs.
 - Improve provider request limits, validation, quota handling, and response processing; avoid automatic retries for quota/rate-limit failures and suppress model reasoning where supported.
 - Preserve code, markup, identifiers, proper names, legal references, and standardized tokens in translations.
+- Only queue and apply culture-specific properties, avoiding CMS save failures for shared properties such as `Phone`.
 - Encrypt provider API keys at rest with AES-256-GCM using a runtime-configured Base64-encoded 32-byte key. Existing plaintext provider settings are removed on initialization, so provider information and API keys must be entered again.
 - Document secure encryption-key provisioning, API-key management, Hangfire setup, and free-tier usage guidance.
