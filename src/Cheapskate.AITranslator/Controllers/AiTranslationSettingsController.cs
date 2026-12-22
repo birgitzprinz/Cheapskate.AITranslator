@@ -97,6 +97,16 @@ public sealed class AiTranslationSettingsController : Controller
 
         var existingConfiguration = existingSettings.ProviderConfigurations
             .FirstOrDefault(item => item.ProviderId == configuration.ProviderId);
+        if (existingConfiguration?.ApiKeyRequiresReplacement == true
+            && (string.IsNullOrWhiteSpace(configuration.ApiKey)
+                || configuration.ApiKey == AiTranslationSettings.MaskedApiKey))
+        {
+            return BadRequest(new
+            {
+                message = "The saved API key cannot be decrypted. Enter a replacement API key before saving this provider."
+            });
+        }
+
         if (configuration.ApiKey == AiTranslationSettings.MaskedApiKey)
             configuration.ApiKey = existingConfiguration?.ApiKey ?? string.Empty;
 
@@ -119,6 +129,7 @@ public sealed class AiTranslationSettingsController : Controller
             apiKey = string.IsNullOrWhiteSpace(savedConfiguration.ApiKey)
                 ? string.Empty
                 : AiTranslationSettings.MaskedApiKey,
+            apiKeyRequiresReplacement = savedConfiguration.ApiKeyRequiresReplacement,
             endpoint = savedConfiguration.Endpoint,
             azureRegion = savedConfiguration.AzureRegion,
             model = savedConfiguration.Model,

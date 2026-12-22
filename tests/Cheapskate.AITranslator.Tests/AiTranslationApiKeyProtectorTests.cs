@@ -34,6 +34,19 @@ public sealed class AiTranslationApiKeyProtectorTests
     }
 
     [Fact]
+    public void TryDecrypt_ReturnsFalseWhenCiphertextUsesAnotherKey()
+    {
+        var protector = CreateProtector(RandomNumberGenerator.GetBytes(32));
+        var otherProtector = CreateProtector(RandomNumberGenerator.GetBytes(32));
+        var encrypted = protector.Encrypt("provider-api-key");
+
+        var decrypted = otherProtector.TryDecrypt(encrypted, out var apiKey);
+
+        Assert.False(decrypted);
+        Assert.Empty(apiKey);
+    }
+
+    [Fact]
     public void Constructor_RequiresBase64Encoded32ByteKey()
     {
         var configuration = new ConfigurationBuilder()

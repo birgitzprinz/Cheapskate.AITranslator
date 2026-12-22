@@ -115,4 +115,18 @@ public sealed class AiTranslationApiKeyProtector
             CryptographicOperations.ZeroMemory(plaintext);
         }
     }
+
+    public bool TryDecrypt(string? protectedApiKey, out string apiKey)
+    {
+        try
+        {
+            apiKey = Decrypt(protectedApiKey);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            apiKey = string.Empty;
+            return false;
+        }
+    }
 }

@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.1.2
+
+- Translate text in nested `IList<>`/`List<>`, `PropertyData`, local `BlockData`, and POCO values while requiring culture-specific opt-in on each property that introduces a nested container.
+- Apply translations to nested list items, mark enclosing CMS properties modified so collection changes are persisted, and preserve the culture-specific restrictions for shared CMS content.
+- Recover from provider API keys that cannot be decrypted: show affected configurations, require administrators to enter replacement keys, and preserve the existing ciphertext until replacement or deletion.
+- Document property cloning, selection, nested traversal, and apply-time validation.
+
 ## 1.1.1
 
 - Only queue and apply culture-specific, writable, non-metadata properties. Skip ineligible queued items to prevent CMS save failures for shared properties such as `Phone`.

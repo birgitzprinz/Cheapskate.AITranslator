@@ -32,6 +32,8 @@
         <confirmDeleteProvider>Delete the {0} configuration? If it is selected, AI translation will be disabled.</confirmDeleteProvider>
         <apiKey>API key</apiKey>
         <preconfiguredHelp>Leave the masked value unchanged to keep the saved key, or enter a new key.</preconfiguredHelp>
+        <apiKeyReentryRequired>A saved provider API key could not be decrypted. Edit that provider and enter a replacement API key. The saved encrypted value will be preserved until you replace or delete the provider configuration.</apiKeyReentryRequired>
+        <apiKeyReentryHelp>The saved API key cannot be decrypted with the current encryption key. Enter a replacement API key before saving this provider.</apiKeyReentryHelp>
         <azureRegion>Azure region</azureRegion>
         <azureRegionHelp>Required for regional or multi-service Azure Translator resources, for example westeurope. Leave empty for a global Translator resource when supported.</azureRegionHelp>
         <endpoint>AI endpoint</endpoint>

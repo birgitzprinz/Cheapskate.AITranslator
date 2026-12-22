@@ -85,6 +85,61 @@ public sealed class AiTranslationSettingsControllerTests
     }
 
     [Fact]
+    public void SaveProvider_RequiresReplacementKeyWhenSavedKeyCannotBeDecrypted()
+    {
+        var settingsService = new StubSettingsService();
+        settingsService.ExistingSettings.ProviderConfigurations =
+        [
+            new AiTranslationProviderConfigurationModel
+            {
+                ProviderId = AiTranslationProviderIds.GeminiFlashLite,
+                ApiKeyRequiresReplacement = true
+            }
+        ];
+        var controller = new AiTranslationSettingsController(
+            settingsService,
+            NullLogger<AiTranslationSettingsController>.Instance);
+
+        var result = controller.SaveProvider(new AiTranslationProviderConfigurationModel
+        {
+            ProviderId = AiTranslationProviderIds.GeminiFlashLite,
+            ApiKey = string.Empty,
+            Model = "gemini-3.5-flash-lite"
+        });
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null(settingsService.SavedProviderConfiguration);
+    }
+
+    [Fact]
+    public void SaveProvider_AcceptsReplacementKeyWhenSavedKeyCannotBeDecrypted()
+    {
+        var settingsService = new StubSettingsService();
+        settingsService.ExistingSettings.ProviderConfigurations =
+        [
+            new AiTranslationProviderConfigurationModel
+            {
+                ProviderId = AiTranslationProviderIds.GeminiFlashLite,
+                ApiKeyRequiresReplacement = true
+            }
+        ];
+        var controller = new AiTranslationSettingsController(
+            settingsService,
+            NullLogger<AiTranslationSettingsController>.Instance);
+
+        var result = controller.SaveProvider(new AiTranslationProviderConfigurationModel
+        {
+            ProviderId = AiTranslationProviderIds.GeminiFlashLite,
+            ApiKey = "replacement-key",
+            Model = "gemini-3.5-flash-lite"
+        });
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Equal("replacement-key", settingsService.SavedProviderConfiguration!.ApiKey);
+        Assert.False(settingsService.SavedProviderConfiguration.ApiKeyRequiresReplacement);
+    }
+
+    [Fact]
     public void DeleteProvider_DeletesImmediatelyWithoutSavingPageSettings()
     {
         var settingsService = new StubSettingsService();
@@ -132,6 +187,7 @@ public sealed class AiTranslationSettingsControllerTests
 
         public void SaveProviderConfiguration(AiTranslationProviderConfigurationModel configuration)
         {
+            configuration.ApiKeyRequiresReplacement = false;
             ExistingSettings.ProviderConfigurations.RemoveAll(item => item.ProviderId == configuration.ProviderId);
             ExistingSettings.ProviderConfigurations.Add(configuration);
             SavedProviderConfiguration = configuration;

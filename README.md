@@ -113,6 +113,240 @@ CreateLanguageVersionsAsync()
   -> dialog polls translation-status/{jobId} and updates the progress bar
 ```
 
+  ### Property cloning and translation selection
+
+  The flow below documents the behavior in `LanguageVersionCreationService` and
+  `AiTranslationJobProcessor`. Cloning a draft's source values and deciding which
+  text to send to a provider are separate steps: eligible root properties are
+  copied even when AI translation is disabled.
+
+  #### Source and draft selection
+
+  1. The source content is loaded from its published master-language version. If
+     no published master version exists, the latest master-language version is
+     used.
+  2. The target language branch is created as a draft and made writable.
+  3. If the target name is empty, the source name is copied. When AI translation
+     is enabled, a non-empty source name is also queued as a translation item.
+  4. Root properties are examined from the target branch. A missing content type
+     or property collection ends property copying for that content.
+
+  #### Root content-property rules
+
+  Each root property is considered only when its target-side CMS `PropertyData`
+  is language-specific, not metadata, and not read-only. Properties failing any
+  of these checks are neither copied nor translated.
+
+  For each property that passes:
+
+  1. If its content-type property is marked with a recognized `SelectOne` or
+     `SelectMany` selection attribute, the property is skipped entirely.
+  2. If the corresponding master property is missing or its value is `null`, it
+     is skipped.
+  3. Otherwise, its value is cloned and assigned to the target draft.
+  4. If AI translation is disabled, processing stops for that value.
+  5. If AI translation is enabled, the value is checked for direct translation.
+     The direct text is queued only when all of these are true:
+     - The property is not one of the non-translatable CMS property types:
+       `PropertyDropDownList`, `PropertyUrl`, `PropertyDate`,
+       `PropertyAppSettings`, `PropertyAppSettingsMultiple`,
+       `PropertyCheckBoxList`, `PropertyLanguage`, `PropertyTimeSpan`,
+       `PropertyBlob`, or `PropertySelector`.
+     - It is not the Commerce `CatalogContent` `SeoUri` property.
+     - Its value is not a `ContentArea`.
+     - Its value is a non-empty `string` or `XhtmlString`, and is not detected as
+       a URL.
+  6. Independently of the direct-text checks above, the nested-value collector is
+     run for a non-null property value when AI translation is enabled. Selection
+     properties have already been skipped; nested values then follow the rules
+     below.
+
+  #### Nested-value rules
+
+  “Local” values are stored as part of the parent property's value: `BlockData`,
+  list items, and POCOs. Their direct text leaves can be translated without their
+  own culture-specific marker. Traversing from a local object's property into a
+  further nested container requires that containing property to opt in with
+  `[CultureSpecific]` (or CMS `IsLanguageSpecific` metadata). The root content
+  property that contains the local value must itself pass the root
+  language-specific check above.
+
+  | Value encountered | Direct text handling | Conditions for descending into its value |
+  | --- | --- | --- |
+  | `PropertyData` | Its `.Value` is queued if it is non-empty text and the property is not metadata, read-only, or one of the non-translatable property types. | Continue into `.Value` only when the property can be translated and `IsLanguageSpecific` is true. |
+  | `IList` or `IList<T>` | Each non-empty `string` or `XhtmlString` item is queued using an indexed path such as `Items[0]`; URL-like strings are skipped. | Each non-text item is inspected recursively. Lists may contain nested lists, `PropertyData`, local blocks, or POCO items. |
+  | Nested `IContent` | An item with `ContentLink.ID != 0` is shared content and is not traversed through this parent path. An item with ID zero is treated as local; its direct text fields follow the CMS property checks below. | Local content properties are traversed only when the containing CMS property is otherwise eligible and `IsLanguageSpecific` is true. Shared content must be processed as its own content item, for example through the separately enabled `ContentArea` traversal. |
+  | `BlockData` | A non-empty text value is queued when its property is not metadata, read-only, a recognized selection property, or a non-translatable CMS property type. A block's own scalar fields do not need `IsLanguageSpecific`. | A block property that introduces another list, block, POCO, or other nested value must be eligible and `IsLanguageSpecific`. `ContentArea` is not traversed by this collector. |
+  | POCO/model object | Inspection is enabled for list items and recursively inspected models. A direct `string` or `XhtmlString` field is queued only when it has a public getter and public setter and is not marked with a recognized `SelectOne`/`SelectMany` attribute. | The model property's value is traversed only when it is not a selection property and the property has `[CultureSpecific]`. A public getter is required; the nested container itself need not have a public setter. |
+
+  POCO inspection stops for `null`, `ContentArea`, primitive, enum, other
+  value-type, `System.*`, and `EPiServer.*` values (except for the explicitly
+  handled list, CMS property, local content, and `BlockData` cases above).
+  Indexers, properties without public getters, and `null` property values are
+  skipped. A POCO leaf's own `[CultureSpecific]` marker is not required for
+  translation; the marker is required on a POCO property only when it introduces
+  another nested value.
+
+  `ContentArea` and `ContentReference` values are not translated as text. Linked
+  content is handled separately by `TraverseContentAreas()` when the editor
+  selects the corresponding option. A referenced content item with a non-zero
+  content ID is not treated as a local nested object.
+
+  #### Writable-copy behavior
+
+  - A root value implementing `IList<T>` (including implementations that do not
+    implement non-generic `IList`) is copied into a writable `List<T>`. Each item
+    is passed through the list-item clone rules.
+  - A `PropertyData` or `BlockData` value, or a value reporting `IsReadOnly`,
+    uses `CreateWritableClone()` when available.
+  - Otherwise, a root `ICloneable` value uses `Clone()`; other root values are
+    retained as-is.
+  - For list items, value types and strings are reused; CMS `PropertyData` and
+    `BlockData` values and read-only values use `CreateWritableClone()` when
+    available; other `ICloneable` values use `Clone()`.
+  - Remaining reference-type list items use `MemberwiseClone()`. Public,
+    non-indexed, publicly settable properties are then considered: nested lists,
+    `XhtmlString`, `BlockData`, `PropertyData`, and custom model objects receive
+    the corresponding recursive clone handling; other values are retained.
+    `MemberwiseClone()` is shallow for unrecognized reference types, so nested
+    mutable framework objects not covered by those cases may still be shared.
+
+  ```mermaid
+  flowchart TD
+      A[Source value] --> B{Root value implements IList or IList<T>?}
+      B -- Yes --> C[Create writable List<T> copy]
+      C --> D{Another list item?}
+      D -- No --> L[Assign cloned value to target property]
+      D -- Yes --> D1{List item is null?}
+      D1 -- Yes --> D0[Keep null]
+      D1 -- No --> E{Item is value type or string?}
+      E -- Yes --> E0[Reuse item]
+      E -- No --> F{CreateWritableClone exists and item is PropertyData, BlockData, or read-only?}
+      F -- Yes --> F0[Call CreateWritableClone]
+      F -- No --> G{Item implements ICloneable?}
+      G -- Yes --> G0[Call Clone]
+      G -- No --> H[MemberwiseClone item]
+      H --> H0[Inspect public non-indexed properties with public getter and setter]
+      H0 --> H1{Nested value is a supported list, CMS value, or custom model?}
+      H1 -- Yes --> H2[Recursively clone that value]
+      H1 -- No --> H3[Retain nested value]
+      D0 --> I[Add item to copied list]
+      E0 --> I
+      F0 --> I
+      G0 --> I
+      H2 --> I
+      H3 --> I
+      I --> D
+      B -- No --> J{CreateWritableClone exists and root is PropertyData, BlockData, or read-only?}
+      J -- Yes --> J0[Call CreateWritableClone]
+      J -- No --> K{Root implements ICloneable?}
+      K -- Yes --> K0[Call Clone]
+      K -- No --> K1[Retain original reference]
+      J0 --> L
+      K0 --> L
+      K1 --> L
+  ```
+
+  #### Applying translated paths
+
+  After provider results are checkpointed, the processor groups work by content
+  and target language, loads the draft branch, and creates a writable clone. Each
+  queued property path is revalidated before mutation:
+
+  - A CMS property must exist, not be metadata, and not be read-only. For shared
+    `IContent` (non-zero content ID), every translated property must be
+    language-specific. For local `BlockData` and local `IContent` (ID zero), a
+    final scalar leaf may be non-culture-specific, but an intermediate property
+    used to reach a nested value must be language-specific.
+  - A `PropertyData` wrapper must not be metadata or read-only. If traversal
+    continues through its `.Value`, the wrapper must be language-specific; a
+    final local `.Value` leaf does not need that marker.
+  - A list index must parse, be in range, and target a writable list. This also
+    applies to nested lists; after selecting a list item that is itself a list,
+    the next list index is allowed to update that inner list.
+  - A CLR/POCO intermediate property must have a public getter, must not be a
+    selection property, and must have `[CultureSpecific]`. A final CLR leaf must
+    have a public setter, must not be a selection property, and must currently
+    contain a `string` or `XhtmlString`.
+  - A nested shared `IContent` object (non-zero ID and not the draft being
+    updated) is rejected; it must be processed as its own content.
+
+  `XhtmlString` translations are rebuilt as `XhtmlString`; other accepted text is
+  assigned as `string`. Individual rejected or failing paths are logged while
+  remaining results continue. The draft is saved once per content-language group
+  if at least one path changed; if none changed, the group is marked applied
+  without a save. A successful save updates the CMS project when the work item
+  belongs to one.
+
+  ```mermaid
+  flowchart TD
+      A[Load published master-language content] --> B{Published master exists?}
+      B -- No --> C[Use latest master-language version]
+      B -- Yes --> D[Use published master-language version]
+      C --> E[Create writable target-language draft]
+      D --> E
+      E --> F{Target property: language-specific, non-metadata, writable?}
+      F -- No --> F0[Skip property]
+      F -- Yes --> G{Recognized SelectOne or SelectMany?}
+      G -- Yes --> G0[Skip property entirely]
+      G -- No --> H{Master property exists and value is non-null?}
+      H -- No --> H0[Skip property]
+      H -- Yes --> I[Clone source value and assign to draft]
+      I --> J{AI translation enabled?}
+      J -- No --> F
+      J -- Yes --> K{Direct text passes property type and exclusion checks?}
+      K -- No --> M[Nested-value inspection]
+      K -- Yes --> L{Non-empty string or XhtmlString and not URL?}
+      L -- Yes --> N[Queue root property path]
+      L -- No --> M
+      N --> M
+      M --> O{Value kind?}
+      O -- PropertyData --> P[Queue eligible text Value]
+      P --> P1{Continue into Value?}
+      P1 -- Yes --> P2[Only if writable, non-metadata, translatable and language-specific]
+      P1 -- No --> F
+      O -- IList or IList<T> --> Q[Visit each index]
+      Q --> Q1{Item is non-empty text and not URL?}
+      Q1 -- Yes --> Q2[Queue indexed path]
+      Q1 -- No --> Q3[Inspect item recursively]
+      O -- Nested IContent --> R{ContentLink ID is zero?}
+      R -- No --> R0[Stop; shared content is processed separately]
+      R -- Yes --> S[Inspect local CMS properties]
+      O -- BlockData --> T[Inspect local CMS properties]
+      O -- POCO --> U{Inspection enabled and model type allowed?}
+      U -- No --> F
+      U -- Yes --> V[Inspect public, non-indexed properties with values]
+      V --> V1{Selection property?}
+      V1 -- Yes --> F
+      V1 -- No --> V2{Writable string or XhtmlString leaf?}
+      V2 -- Yes --> V3[Queue leaf; leaf need not be CultureSpecific]
+      V2 -- No --> V4{Nested value and CultureSpecific attribute?}
+      V4 -- Yes --> Q3
+      V4 -- No --> F
+      S --> W{Property eligible for direct text?}
+      T --> W
+      W -- Yes --> W1[Queue text leaf]
+      W -- No --> W2[Do not queue leaf]
+      W1 --> W3{Nested container and property is language-specific?}
+      W2 --> W3
+      W3 -- Yes --> Q3
+      W3 -- No --> F
+      P2 --> O
+      Q3 --> O
+      Q2 --> X[Provider translates queued items]
+      W1 --> X
+      V3 --> X
+      X --> Y[Load writable draft clone and resolve each path]
+      Y --> Z{Path passes apply-time checks?}
+      Z -- No --> Z0[Log and skip that path]
+      Z -- Yes --> Z1[Mutate leaf or list item]
+      Z0 --> AA{Any path changed in group?}
+      Z1 --> AA
+      AA -- No --> AB[Mark applied; do not save]
+      AA -- Yes --> AC[Save once per content-language group]
+      AC --> AD[Update project item when applicable]
+  ```
+
 ### Persistent jobs and dashboard
 
 The add-on initializer automatically registers Hangfire SQL Server storage and starts a Hangfire server using the host's `ConnectionStrings:EPiServerDB` connection string. The database account must be allowed to create the Hangfire schema and tables. Each Hangfire job carries a job ID plus page and language metadata; the full translation work payload, translated results, and per-item checkpoints are stored in the CMS Dynamic Data Store. The processor translates unfinished batches, checkpoints completed results, and applies translations to draft content. Retries reuse saved results. Hangfire makes up to 10 automatic retries for transient errors; HTTP 429 and explicit provider quota responses (including DeepL HTTP 456) fail without automatic retries.
@@ -160,7 +394,7 @@ On the first use of version 1.1.0, previous provider configuration stores contai
 Install the package into the Optimizely CMS web project:
 
 ```powershell
-dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.1.1
+dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.1.2
 dotnet restore .\YourCmsProject.csproj
 dotnet build .\YourCmsProject.csproj
 ```

@@ -6,7 +6,7 @@
     <authors>Linh Doan</authors>
     <description>Optimizely CMS 12 add-on for creating draft language versions and optionally translating language-specific text properties through Google Gemini, Groq, Azure Translator, DeepL, or a custom provider.</description>
     <summary>Optimizely CMS language-version cloning with optional background AI translation.</summary>
-    <releaseNotes>Fixes translation of shared CMS properties by queuing and applying only culture-specific, writable, non-metadata properties. Ineligible items already in the translation queue are skipped to prevent CMS save failures.</releaseNotes>
+    <releaseNotes>Supports nested list and local-value translation with correct CMS change tracking and culture-specific safeguards. Allows administrators to recover from undecryptable provider API keys by entering replacements.</releaseNotes>
     <projectUrl>https://github.com/birgitzprinz/Cheapskate.AITranslator</projectUrl>
     <repository type="git" url="https://github.com/birgitzprinz/Cheapskate.AITranslator.git" />
     <tags>Optimizely CMS EPiServer CMS 12 localization translation AI language versions content editor</tags>
