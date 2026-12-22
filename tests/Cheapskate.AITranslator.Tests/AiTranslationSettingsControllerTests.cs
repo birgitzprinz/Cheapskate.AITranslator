@@ -85,6 +85,32 @@ public sealed class AiTranslationSettingsControllerTests
     }
 
     [Fact]
+    public void SaveProvider_RequiresReplacementKeyWhenSavedKeyCannotBeDecrypted()
+    {
+        var settingsService = new StubSettingsService();
+        settingsService.ExistingSettings.ProviderConfigurations =
+        [
+            new AiTranslationProviderConfigurationModel
+            {
+                ProviderId = AiTranslationProviderIds.GeminiFlashLite,
+                ApiKeyRequiresReplacement = true
+            }
+        ];
+        var controller = new AiTranslationSettingsController(
+            settingsService,
+            NullLogger<AiTranslationSettingsController>.Instance);
+
+        var result = controller.SaveProvider(new AiTranslationProviderConfigurationModel
+        {
+            ProviderId = AiTranslationProviderIds.GeminiFlashLite,
+            ApiKey = string.Empty
+        });
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null(settingsService.SavedProviderConfiguration);
+    }
+
+    [Fact]
     public void DeleteProvider_DeletesImmediatelyWithoutSavingPageSettings()
     {
         var settingsService = new StubSettingsService();
@@ -124,7 +150,19 @@ public sealed class AiTranslationSettingsControllerTests
             Enabled = ExistingSettings.Enabled,
             ProviderId = ExistingSettings.ProviderId,
             ConserveApiCalls = ExistingSettings.ConserveApiCalls,
-            ProviderConfigurations = ExistingSettings.ProviderConfigurations.ToList(),
+            ProviderConfigurations = ExistingSettings.ProviderConfigurations
+                .Select(configuration => new AiTranslationProviderConfigurationModel
+                {
+                    ProviderId = configuration.ProviderId,
+                    ApiKey = configuration.ApiKey,
+                    ApiKeyRequiresReplacement = configuration.ApiKeyRequiresReplacement,
+                    Endpoint = configuration.Endpoint,
+                    AzureRegion = configuration.AzureRegion,
+                    Model = configuration.Model,
+                    MaxInputTokens = configuration.MaxInputTokens,
+                    MaxOutputTokens = configuration.MaxOutputTokens
+                })
+                .ToList(),
             AvailableProviders = ExistingSettings.AvailableProviders.ToList()
         };
 

@@ -279,249 +279,246 @@ public sealed class AiTranslationJobProcessor
 
     private static bool TryApplyTranslation(IContent content, string propertyPath, string translated)
     {
-        if (propertyPath.Contains('.', StringComparison.Ordinal)
-            || propertyPath.Contains('[', StringComparison.Ordinal))
-        {
-            return TrySetNestedValue(content, propertyPath, translated);
-        }
-
-        if (!TryGetProperty(content, propertyPath, out var property) || property.IsReadOnly)
+        var pathParts = ParsePropertyPath(propertyPath);
+        if (pathParts.Count == 0)
             return false;
 
-        property.Value = property.Value is XhtmlString ? new XhtmlString(translated) : translated;
-        property.IsModified = true;
-        return property.IsModified;
-    }
-
-    private static bool TryGetProperty(IContent content, string propertyPath, out PropertyData property)
-    {
-        property = null!;
-        var pathParts = propertyPath.Split('.', StringSplitOptions.RemoveEmptyEntries);
-        if (pathParts.Length == 0)
-            return false;
-
-        object current = content;
-        for (var index = 0; index < pathParts.Length; index++)
+        object? current = content;
+        var currentAllowsListValue = false;
+        var containingProperties = new List<PropertyData>();
+        for (var index = 0; index < pathParts.Count; index++)
         {
-            var pathPart = pathParts[index];
-            var itemIndexStart = pathPart.IndexOf('[', StringComparison.Ordinal);
-            var propertyName = itemIndexStart >= 0 ? pathPart[..itemIndexStart] : pathPart;
-            var itemIndex = ParseItemIndex(pathPart, itemIndexStart);
-
-            if (current is ContentAreaItem contentAreaItem)
+            var part = pathParts[index];
+            var isLast = index == pathParts.Count - 1;
+            if (part[0] == '[')
             {
-                if (!propertyName.Equals(nameof(ContentAreaItem.InlineBlock), StringComparison.Ordinal)
-                    || itemIndex >= 0
-                    || contentAreaItem.InlineBlock == null)
-                {
-                    return false;
-                }
-
-                current = contentAreaItem.InlineBlock;
-                continue;
-            }
-
-            if (current is ExperienceData experienceData
-                && propertyName.Equals(nameof(ExperienceData.UnstructuredData), StringComparison.Ordinal))
-            {
-                var unstructuredData = experienceData.UnstructuredData;
-                if (unstructuredData == null)
+                if (!int.TryParse(part.AsSpan(1, part.Length - 2), out var listIndex) || listIndex < 0)
                     return false;
 
-                current = unstructuredData;
-                if (itemIndex >= 0)
+                if (current is ContentArea contentArea)
                 {
-                    if (itemIndex >= unstructuredData.Items.Count)
+                    if (isLast || listIndex >= contentArea.Items.Count)
                         return false;
 
-                    current = unstructuredData.Items[itemIndex];
+                    current = contentArea.Items[listIndex];
+                    currentAllowsListValue = false;
+                    continue;
                 }
 
-                continue;
-            }
-
-            var properties = current switch
-            {
-                IContent contentValue => contentValue.Property,
-                BlockData blockValue => blockValue.Property,
-                _ => null
-            };
-            if (properties == null)
-                return false;
-
-            var currentProperty = properties[propertyName];
-            if (currentProperty == null
-                || !currentProperty.IsLanguageSpecific
-                || currentProperty.IsMetaData
-                || currentProperty.IsReadOnly)
-                return false;
-
-            if (index == pathParts.Length - 1 && itemIndex < 0)
-            {
-                property = currentProperty;
-                return true;
-            }
-
-            current = currentProperty.Value!;
-            if (itemIndex >= 0 && !TryGetIndexedValue(current, itemIndex, out current))
-                return false;
-        }
-
-        return false;
-    }
-
-    private static bool TrySetNestedValue(IContent content, string propertyPath, string translated)
-    {
-        var pathParts = propertyPath.Split('.', StringSplitOptions.RemoveEmptyEntries);
-        object current = content;
-        PropertyData? rootProperty = null;
-        for (var index = 0; index < pathParts.Length; index++)
-        {
-            var pathPart = pathParts[index];
-            var itemIndexStart = pathPart.IndexOf('[', StringComparison.Ordinal);
-            var propertyName = itemIndexStart >= 0 ? pathPart[..itemIndexStart] : pathPart;
-            var itemIndex = ParseItemIndex(pathPart, itemIndexStart);
-            var isLast = index == pathParts.Length - 1;
-
-            if (current is ContentAreaItem contentAreaItem)
-            {
-                if (!propertyName.Equals(nameof(ContentAreaItem.InlineBlock), StringComparison.Ordinal)
-                    || itemIndex >= 0
-                    || contentAreaItem.InlineBlock == null)
-                {
+                if (!ListValueAccessor.TryCreate(current, out var list) || listIndex >= list!.Count)
                     return false;
+
+                if (isLast)
+                {
+                    if (!currentAllowsListValue
+                        || list.IsReadOnly
+                        || !TryCreateTranslatedValue(list.Get(listIndex), translated, out var listValue))
+                    {
+                        return false;
+                    }
+
+                    list.Set(listIndex, listValue);
+                    MarkPropertiesModified(containingProperties);
+                    return true;
                 }
 
-                current = contentAreaItem.InlineBlock;
+                current = list.Get(listIndex);
+                currentAllowsListValue = ListValueAccessor.TryCreate(current, out _);
                 continue;
             }
 
             if (current is ExperienceData experienceData
-                && propertyName.Equals(nameof(ExperienceData.UnstructuredData), StringComparison.Ordinal))
+                && part.Equals(nameof(ExperienceData.UnstructuredData), StringComparison.Ordinal))
             {
-                if (experienceData.UnstructuredData == null)
+                if ((!ReferenceEquals(experienceData, content) && experienceData.ContentLink.ID != 0)
+                    || experienceData.UnstructuredData == null)
                     return false;
 
                 current = experienceData.UnstructuredData;
-                if (itemIndex >= 0 && !TryGetIndexedValue(current, itemIndex, out current))
-                    return false;
-
+                currentAllowsListValue = false;
                 continue;
             }
 
-            if (itemIndex >= 0 && string.IsNullOrEmpty(propertyName))
+            if (current is ContentAreaItem contentAreaItem)
             {
-                if (isLast && current is IList indexedList && itemIndex < indexedList.Count)
+                if (!part.Equals(nameof(ContentAreaItem.InlineBlock), StringComparison.Ordinal)
+                    || contentAreaItem.InlineBlock == null)
                 {
-                    indexedList[itemIndex] = translated;
-                    return MarkRootPropertyChanged(rootProperty);
+                    return false;
                 }
 
-                if (!TryGetIndexedValue(current, itemIndex, out current))
-                    return false;
-
+                current = contentAreaItem.InlineBlock;
+                currentAllowsListValue = false;
                 continue;
             }
 
-            var properties = current switch
+            if (current is PropertyData propertyData)
             {
-                IContent contentValue => contentValue.Property,
-                BlockData blockValue => blockValue.Property,
-                _ => null
-            };
-            if (properties == null)
-            {
-                if (isLast && current is LinkItem linkItem)
+                if (!part.Equals("Value", StringComparison.Ordinal)
+                    || propertyData.IsMetaData
+                    || propertyData.IsReadOnly
+                    || (!isLast
+                        && !propertyData.IsLanguageSpecific
+                        && !LocalNestedContainer.IsContainer(propertyData.Value)))
                 {
-                    var linkProperty = typeof(LinkItem).GetProperty(propertyName);
-                    if (linkProperty?.CanWrite != true)
+                    return false;
+                }
+
+                containingProperties.Add(propertyData);
+                currentAllowsListValue = true;
+                if (isLast)
+                {
+                    if (!TryCreateTranslatedValue(propertyData.Value, translated, out var propertyValue))
                         return false;
 
-                    linkProperty.SetValue(linkItem, translated);
-                    return MarkRootPropertyChanged(rootProperty);
+                    propertyData.Value = propertyValue;
+                    MarkPropertiesModified(containingProperties);
+                    return true;
                 }
 
-                return false;
+                current = propertyData.Value;
+                continue;
             }
 
-            var currentProperty = properties[propertyName];
-            if (currentProperty == null
-                || !currentProperty.IsLanguageSpecific
-                || currentProperty.IsMetaData
-                || currentProperty.IsReadOnly)
-                return false;
-
-            rootProperty ??= currentProperty;
-            current = currentProperty.Value!;
-            if (isLast && itemIndex < 0)
+            if (current is IContent || current is BlockData)
             {
-                currentProperty.Value = currentProperty.Value is XhtmlString
-                    ? new XhtmlString(translated)
-                    : translated;
-                currentProperty.IsModified = true;
-                return MarkRootPropertyChanged(rootProperty);
+                if (current is IContent nestedContent
+                    && !ReferenceEquals(nestedContent, content)
+                    && nestedContent.ContentLink.ID != 0)
+                {
+                    return false;
+                }
+
+                var properties = current is IContent contentValue
+                    ? contentValue.Property
+                    : ((BlockData)current).Property;
+                var property = properties?[part];
+                var isLocalNestedPath = !isLast && LocalNestedContainer.IsContainer(property?.Value);
+                var requiresCultureSpecific = current is IContent contentData
+                    && contentData.ContentLink.ID != 0;
+                if (property == null
+                    || ((requiresCultureSpecific || !isLast)
+                        && !property.IsLanguageSpecific
+                        && !isLocalNestedPath)
+                    || property.IsMetaData
+                    || property.IsReadOnly)
+                {
+                    return false;
+                }
+
+                containingProperties.Add(property);
+                currentAllowsListValue = true;
+                if (isLast)
+                {
+                    if (!TryCreateTranslatedValue(property.Value, translated, out var cmsPropertyValue))
+                        return false;
+
+                    property.Value = cmsPropertyValue;
+                    MarkPropertiesModified(containingProperties);
+                    return true;
+                }
+
+                current = property.Value;
+                continue;
             }
 
-            if (isLast && itemIndex >= 0 && current is IList list && itemIndex < list.Count)
-            {
-                list[itemIndex] = translated;
-                return MarkRootPropertyChanged(rootProperty);
-            }
-
-            if (itemIndex >= 0 && !TryGetIndexedValue(current, itemIndex, out current))
+            if (current == null)
                 return false;
+
+            var clrProperty = current.GetType().GetProperty(
+                part,
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+            if (clrProperty?.GetMethod?.IsPublic != true)
+                return false;
+
+            if (!isLast)
+            {
+                var clrValue = clrProperty.GetValue(current);
+                if (HasSelectionAttribute(clrProperty))
+                {
+                    return false;
+                }
+
+                current = clrValue;
+                currentAllowsListValue = true;
+                continue;
+            }
+
+            if (clrProperty.SetMethod?.IsPublic != true || HasSelectionAttribute(clrProperty))
+                return false;
+
+            if (!TryCreateTranslatedValue(clrProperty.GetValue(current), translated, out var clrPropertyValue))
+                return false;
+
+            clrProperty.SetValue(current, clrPropertyValue);
+            MarkPropertiesModified(containingProperties);
+            return true;
         }
 
         return false;
     }
 
-    private static bool MarkRootPropertyChanged(PropertyData? rootProperty)
+    private static bool TryCreateTranslatedValue(object? value, string translated, out object? translatedValue)
     {
-        if (rootProperty == null)
-            return true;
-
-        rootProperty.IsModified = true;
-        return rootProperty.IsModified;
-    }
-
-    private static bool TryGetIndexedValue(object? value, int index, out object current)
-    {
-        current = null!;
-        if (value is ContentArea contentArea)
+        if (value is XhtmlString)
         {
-            if (index < 0 || index >= contentArea.Items.Count)
-                return false;
-
-            current = contentArea.Items[index];
+            translatedValue = new XhtmlString(translated);
             return true;
         }
 
-        if (value is IList list && index >= 0 && index < list.Count)
-        {
-            current = list[index]!;
-            return current != null;
-        }
-
-        if (value is IEnumerable enumerable)
-        {
-            current = enumerable.Cast<object?>().ElementAtOrDefault(index)!;
-            return current != null;
-        }
-
-        return false;
+        translatedValue = value is string ? translated : null;
+        return value is string;
     }
 
-    private static int ParseItemIndex(string pathPart, int itemIndexStart)
+    private static void MarkPropertiesModified(IEnumerable<PropertyData> properties)
     {
-        if (itemIndexStart < 0
-            || !pathPart.EndsWith("]", StringComparison.Ordinal)
-            || !int.TryParse(pathPart[(itemIndexStart + 1)..^1], out var itemIndex))
+        foreach (var property in properties)
+            property.IsModified = true;
+    }
+
+    private static List<string> ParsePropertyPath(string propertyPath)
+    {
+        var parts = new List<string>();
+        var start = 0;
+        for (var index = 0; index < propertyPath.Length; index++)
         {
-            return -1;
+            if (propertyPath[index] == '.')
+            {
+                if (index > start)
+                    parts.Add(propertyPath[start..index]);
+                start = index + 1;
+                continue;
+            }
+
+            if (propertyPath[index] != '[')
+                continue;
+
+            if (index > start)
+                parts.Add(propertyPath[start..index]);
+
+            var closingBracket = propertyPath.IndexOf(']', index);
+            if (closingBracket < 0)
+                return [];
+
+            parts.Add(propertyPath[index..(closingBracket + 1)]);
+            index = closingBracket;
+            start = index + 1;
         }
 
-        return itemIndex;
+        if (start < propertyPath.Length)
+            parts.Add(propertyPath[start..]);
+
+        return parts;
     }
+
+    private static bool HasSelectionAttribute(System.Reflection.PropertyInfo property) =>
+        property.GetCustomAttributes(inherit: true)
+            .Any(attribute =>
+            {
+                var name = attribute.GetType().Name;
+                return name.Equals("SelectOneAttribute", StringComparison.Ordinal)
+                    || name.Equals("SelectManyAttribute", StringComparison.Ordinal);
+            });
 
     private static async Task<IReadOnlyList<IReadOnlyList<TranslationWorkItem>>> BuildBatchesAsync(
         IReadOnlyCollection<TranslationWorkItem> items,

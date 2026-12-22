@@ -365,7 +365,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         }
 
         foreach (var targetProp in targetContent.Property.Where(property =>
-                     property.IsLanguageSpecific && !property.IsMetaData && !property.IsReadOnly))
+                     !property.IsMetaData && !property.IsReadOnly))
         {
             var propertyDefinition = contentType.PropertyDefinitions.FirstOrDefault(definition =>
                 definition.Name.Equals(targetProp.Name, StringComparison.OrdinalIgnoreCase));
@@ -405,6 +405,14 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                 continue;
             }
 
+            if (!targetProp.IsLanguageSpecific && !LocalNestedContainer.IsContainer(masterProp.Value))
+            {
+                _logger.LogInformation(
+                    "AI translation property skipped: {PropertyName}; a non-culture-specific property is not a local nested container",
+                    targetProp.Name);
+                continue;
+            }
+
             targetProp.Value = CloneMasterPropertyValue(masterProp.Value);
             if (useAiTranslation
                 && !IsNotTranslatable(targetProp)
@@ -412,7 +420,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                 && !selectionFactoryDetected)
             {
                 QueueTranslatableValue(
-                    masterProp.Value,
+                    targetProp.Value,
                     targetProp.Name,
                     targetContent.ContentLink,
                     targetCulture,
@@ -431,92 +439,20 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         }
 
         if (useAiTranslation
-            && masterContent is ExperienceData experienceData
+            && targetContent is ExperienceData experienceData
             && experienceData.UnstructuredData != null)
         {
-            CollectContentAreaInlineBlockTranslations(
+            CollectNestedTranslations(
                 experienceData.UnstructuredData,
                 nameof(ExperienceData.UnstructuredData),
                 targetContent.ContentLink,
                 targetCulture,
                 translationItems,
                 tone,
-                projectId);
-        }
-    }
-
-    private void CollectNestedBlockTranslations(
-        object? value,
-        string propertyPath,
-        ContentReference contentLink,
-        CultureInfo targetCulture,
-        List<TranslationWorkItem> translationItems,
-        TranslationTone tone,
-        int? projectId)
-    {
-        if (value is ExperienceData experienceData && experienceData.UnstructuredData != null)
-        {
-            CollectContentAreaInlineBlockTranslations(
-                experienceData.UnstructuredData,
-                propertyPath + ".UnstructuredData",
-                contentLink,
-                targetCulture,
-                translationItems,
-                tone,
-                projectId);
-        }
-
-        if (value is not BlockData block || block.Property == null)
-            return;
-
-        foreach (var property in block.Property)
-        {
-            var nestedValue = property.Value;
-            var nestedPath = propertyPath + "." + property.Name;
-            _logger.LogInformation(
-                "AI translation nested property inspection: block type {BlockType}, property {PropertyPath}, not translatable {NotTranslatable}, CLR attributes {Attributes}, value type {ValueType}",
-                block.GetType().FullName,
-                nestedPath,
-                IsNotTranslatable(property),
-                GetPropertyAttributeNames(block.GetType(), property.Name),
-                nestedValue?.GetType().FullName ?? "<null>");
-
-            if (nestedValue == null)
-            {
-                _logger.LogInformation(
-                    "AI translation nested property skipped: {PropertyPath}; reason {Reason}",
-                    nestedPath,
-                    "value is null");
-                continue;
-            }
-
-            if (nestedValue is ContentArea)
-            {
-                CollectContentAreaInlineBlockTranslations(
-                    (ContentArea)nestedValue,
-                    nestedPath,
-                    contentLink,
-                    targetCulture,
-                    translationItems,
-                    tone,
-                    projectId);
-                continue;
-            }
-
-            if (property.IsLanguageSpecific
-                && !property.IsMetaData
-                && !property.IsReadOnly
-                && !IsNotTranslatable(property))
-            {
-                QueueTranslatableValue(
-                    nestedValue,
-                    nestedPath,
-                    contentLink,
-                    targetCulture,
-                    translationItems,
-                    tone,
-                    projectId);
-            }
+                projectId,
+                canTranslateText: true,
+                inspectModelProperties: true,
+                allowNestedValues: true);
         }
     }
 
@@ -536,55 +472,304 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             return;
         }
 
-        if (value is ContentArea contentArea)
-        {
-            CollectContentAreaInlineBlockTranslations(
-                contentArea,
-                propertyPath,
-                contentLink,
-                targetCulture,
-                translationItems,
-                tone,
-                projectId);
+        QueueTranslationIfEligible(value, propertyPath, contentLink, targetCulture, translationItems, tone, projectId);
+        CollectNestedTranslations(
+            value,
+            propertyPath,
+            contentLink,
+            targetCulture,
+            translationItems,
+            tone,
+            projectId,
+            canTranslateText: true,
+            inspectModelProperties: true,
+            allowNestedValues: true);
+    }
+
+    private void CollectNestedTranslations(
+        object? value,
+        string propertyPath,
+        ContentReference contentLink,
+        CultureInfo targetCulture,
+        List<TranslationWorkItem> translationItems,
+        TranslationTone tone,
+        int? projectId,
+        bool canTranslateText,
+        bool inspectModelProperties,
+        bool allowNestedValues)
+    {
+        if (value == null || value is string || value is XhtmlString || !allowNestedValues)
             return;
-        }
 
-        if (TryGetTranslatableText(value, out var sourceText) && !IsUrl(sourceText)
-            && !translationItems.Any(item =>
-                item.ContentLink == contentLink
-                && string.Equals(item.Language, targetCulture.Name, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(item.PropertyName, propertyPath, StringComparison.Ordinal)
-                && string.Equals(item.SourceText, sourceText, StringComparison.Ordinal)))
         {
-            translationItems.Add(new TranslationWorkItem(
-                string.Empty,
-                contentLink,
-                targetCulture.Name,
-                propertyPath,
-                sourceText,
-                tone,
-                projectId));
-            _logger.LogInformation("AI translation property queued: {PropertyPath}", propertyPath);
-        }
-
-        if (value is IEnumerable enumerable && value is not string && value is not XhtmlString)
-        {
-            var index = 0;
-            foreach (var item in enumerable)
+            if (value is PropertyData propertyData)
             {
-                QueueTranslatableValue(
-                    item,
-                    $"{propertyPath}[{index}]",
+                var propertyCanTranslate = canTranslateText
+                    && !propertyData.IsMetaData
+                    && !propertyData.IsReadOnly
+                    && !IsNotTranslatable(propertyData);
+                var nestedValue = propertyData.Value;
+                var nestedPath = propertyPath + ".Value";
+                if (propertyCanTranslate)
+                {
+                    QueueTranslationIfEligible(
+                        nestedValue,
+                        nestedPath,
+                        contentLink,
+                        targetCulture,
+                        translationItems,
+                        tone,
+                        projectId);
+                }
+
+                CollectNestedTranslations(
+                    nestedValue,
+                    nestedPath,
+                    contentLink,
+                    targetCulture,
+                    translationItems,
+                    tone,
+                    projectId,
+                    propertyCanTranslate,
+                    inspectModelProperties: true,
+                    allowNestedValues: propertyCanTranslate
+                        && (propertyData.IsLanguageSpecific || LocalNestedContainer.IsContainer(nestedValue)));
+                return;
+            }
+
+            if (value is ContentArea contentArea)
+            {
+                CollectContentAreaInlineBlockTranslations(
+                    contentArea,
+                    propertyPath,
                     contentLink,
                     targetCulture,
                     translationItems,
                     tone,
                     projectId);
-                index++;
+                return;
+            }
+
+            if (value is ExperienceData experienceData)
+            {
+                if (experienceData.UnstructuredData != null)
+                {
+                    CollectContentAreaInlineBlockTranslations(
+                        experienceData.UnstructuredData,
+                        propertyPath + ".UnstructuredData",
+                        contentLink,
+                        targetCulture,
+                        translationItems,
+                        tone,
+                        projectId);
+                }
+
+                return;
+            }
+
+            if (ListValueAccessor.TryCreate(value, out var list))
+            {
+                for (var index = 0; index < list!.Count; index++)
+                {
+                    var item = list.Get(index);
+                    var itemPath = $"{propertyPath}[{index}]";
+                    if (canTranslateText)
+                    {
+                        QueueTranslationIfEligible(
+                            item,
+                            itemPath,
+                            contentLink,
+                            targetCulture,
+                            translationItems,
+                            tone,
+                            projectId);
+                    }
+
+                    if (!TryGetTranslatableText(item, out _))
+                    {
+                        CollectNestedTranslations(
+                            item,
+                            itemPath,
+                            contentLink,
+                            targetCulture,
+                            translationItems,
+                            tone,
+                            projectId,
+                            canTranslateText,
+                            inspectModelProperties: true,
+                            allowNestedValues: true);
+                    }
+                }
+
+                return;
+            }
+
+            if (value is IContent nestedContent)
+            {
+                if (nestedContent.ContentLink.ID != 0 || nestedContent.Property == null)
+                    return;
+
+                CollectNestedContentProperties(
+                    nestedContent.Property,
+                    nestedContent.GetType(),
+                    propertyPath,
+                    contentLink,
+                    targetCulture,
+                    translationItems,
+                    tone,
+                    projectId,
+                    canTranslateText);
+                return;
+            }
+
+            if (value is BlockData block)
+            {
+                if (block.Property == null)
+                    return;
+
+                CollectNestedContentProperties(
+                    block.Property,
+                    block.GetType(),
+                    propertyPath,
+                    contentLink,
+                    targetCulture,
+                    translationItems,
+                    tone,
+                    projectId,
+                    canTranslateText);
+                return;
+            }
+
+            if (!inspectModelProperties
+                || value.GetType().IsPrimitive
+                || value.GetType().IsEnum
+                || value.GetType().IsValueType
+                || value.GetType().Namespace?.StartsWith("System", StringComparison.Ordinal) == true
+                || value.GetType().Namespace?.StartsWith("EPiServer", StringComparison.Ordinal) == true)
+            {
+                return;
+            }
+
+            foreach (var property in value.GetType().GetProperties(
+                         System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+            {
+                if (property.GetIndexParameters().Length != 0 || property.GetMethod?.IsPublic != true)
+                    continue;
+
+                var nestedValue = property.GetValue(value);
+                if (nestedValue == null)
+                    continue;
+
+                var nestedPath = propertyPath + "." + property.Name;
+                var isSelectionProperty = HasSelectionAttribute(property);
+                var propertyCanTranslate = property.SetMethod?.IsPublic == true && !isSelectionProperty;
+                if (propertyCanTranslate)
+                {
+                    QueueTranslationIfEligible(
+                        nestedValue,
+                        nestedPath,
+                        contentLink,
+                        targetCulture,
+                        translationItems,
+                        tone,
+                        projectId);
+                }
+
+                CollectNestedTranslations(
+                    nestedValue,
+                    nestedPath,
+                    contentLink,
+                    targetCulture,
+                    translationItems,
+                    tone,
+                    projectId,
+                    !isSelectionProperty,
+                    inspectModelProperties: true,
+                    allowNestedValues: !isSelectionProperty);
             }
         }
+    }
 
-        CollectNestedBlockTranslations(value, propertyPath, contentLink, targetCulture, translationItems, tone, projectId);
+    private void CollectNestedContentProperties(
+        PropertyDataCollection properties,
+        Type contentType,
+        string propertyPath,
+        ContentReference contentLink,
+        CultureInfo targetCulture,
+        List<TranslationWorkItem> translationItems,
+        TranslationTone tone,
+        int? projectId,
+        bool canTranslateText)
+    {
+        foreach (var property in properties)
+        {
+            var nestedValue = property.Value;
+            if (nestedValue == null)
+                continue;
+
+            var nestedPath = propertyPath + "." + property.Name;
+            var isSelectionProperty = HasSelectionFactory(contentType, property.Name);
+            var propertyCanTranslate = canTranslateText
+                && !isSelectionProperty
+                && !property.IsMetaData
+                && !property.IsReadOnly
+                && !IsNotTranslatable(property);
+            if (propertyCanTranslate)
+            {
+                QueueTranslationIfEligible(
+                    nestedValue,
+                    nestedPath,
+                    contentLink,
+                    targetCulture,
+                    translationItems,
+                    tone,
+                    projectId);
+            }
+
+            CollectNestedTranslations(
+                nestedValue,
+                nestedPath,
+                contentLink,
+                targetCulture,
+                translationItems,
+                tone,
+                projectId,
+                propertyCanTranslate,
+                inspectModelProperties: true,
+                allowNestedValues: propertyCanTranslate
+                    && (property.IsLanguageSpecific || LocalNestedContainer.IsContainer(nestedValue)));
+        }
+    }
+
+    private void QueueTranslationIfEligible(
+        object? value,
+        string propertyPath,
+        ContentReference contentLink,
+        CultureInfo targetCulture,
+        List<TranslationWorkItem> translationItems,
+        TranslationTone tone,
+        int? projectId)
+    {
+        if (!TryGetTranslatableText(value, out var sourceText)
+            || IsUrl(sourceText)
+            || translationItems.Any(item =>
+                item.ContentLink == contentLink
+                && string.Equals(item.Language, targetCulture.Name, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(item.PropertyName, propertyPath, StringComparison.Ordinal)
+                && string.Equals(item.SourceText, sourceText, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        translationItems.Add(new TranslationWorkItem(
+            string.Empty,
+            contentLink,
+            targetCulture.Name,
+            propertyPath,
+            sourceText,
+            tone,
+            projectId));
+        _logger.LogInformation("AI translation property queued: {PropertyPath}", propertyPath);
     }
 
     private void CollectContentAreaInlineBlockTranslations(
@@ -611,14 +796,17 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                 inlineBlockPath,
                 inlineBlock.GetType().FullName);
 
-            CollectNestedBlockTranslations(
+            CollectNestedTranslations(
                 inlineBlock,
                 inlineBlockPath,
                 contentLink,
                 targetCulture,
                 translationItems,
                 tone,
-                projectId);
+                projectId,
+                canTranslateText: true,
+                inspectModelProperties: true,
+                allowNestedValues: true);
         }
     }
 
@@ -630,30 +818,78 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
     {
         var type = value.GetType();
 
-        if (type.IsGenericType
-            && type.GetGenericTypeDefinition() == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>))
+        if (ListValueAccessor.TryCreate(value, out var list))
         {
-            var elementType = type.GetGenericArguments()[0];
-            var listType = typeof(List<>).MakeGenericType(elementType);
-            var writableValues = (System.Collections.IList)Activator.CreateInstance(listType)!;
-
-            foreach (var item in (System.Collections.IEnumerable)value)
-                writableValues.Add(item == null ? null : CloneMasterPropertyValue(item));
-
-            return writableValues;
+            return list!.CreateWritableCopy(item => item == null ? null : CloneListItem(item));
         }
 
         var isReadOnlyProperty = type.GetProperty("IsReadOnly");
         var createWritableCloneMethod = type.GetMethod("CreateWritableClone", Type.EmptyTypes);
 
-        if (isReadOnlyProperty != null && createWritableCloneMethod != null
-            && isReadOnlyProperty.GetValue(value) is true)
+        if (createWritableCloneMethod != null
+            && (value is PropertyData or BlockData || isReadOnlyProperty?.GetValue(value) is true))
         {
             return createWritableCloneMethod.Invoke(value, null)!;
         }
 
         return value is ICloneable cloneable ? cloneable.Clone() : value;
     }
+
+    private static object CloneListItem(object item)
+    {
+        var type = item.GetType();
+        if (type.IsValueType || item is string)
+            return item;
+
+        var isReadOnlyProperty = type.GetProperty("IsReadOnly");
+        var createWritableCloneMethod = type.GetMethod("CreateWritableClone", Type.EmptyTypes);
+        if (createWritableCloneMethod != null
+            && (item is PropertyData or BlockData || isReadOnlyProperty?.GetValue(item) is true))
+        {
+            return createWritableCloneMethod.Invoke(item, null)!;
+        }
+
+        if (item is ICloneable cloneable)
+            return cloneable.Clone()!;
+
+        var clone = typeof(object)
+            .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(item, null)!;
+
+        foreach (var property in type.GetProperties(
+                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+        {
+            if (property.GetIndexParameters().Length != 0
+                || property.GetMethod?.IsPublic != true
+                || property.SetMethod?.IsPublic != true)
+            {
+                continue;
+            }
+
+            var propertyValue = property.GetValue(item);
+            if (propertyValue == null || propertyValue is string || propertyValue.GetType().IsValueType)
+                continue;
+
+            var clonedValue = ListValueAccessor.TryCreate(propertyValue, out _)
+                ? CloneMasterPropertyValue(propertyValue)
+                : propertyValue is XhtmlString or BlockData or PropertyData
+                    ? CloneMasterPropertyValue(propertyValue)
+                    : IsCustomModelType(propertyValue.GetType())
+                        ? CloneListItem(propertyValue)
+                        : propertyValue;
+            property.SetValue(clone, clonedValue);
+        }
+
+        return clone;
+    }
+
+    private static bool IsCustomModelType(Type type) =>
+        !type.IsPrimitive
+        && !type.IsEnum
+        && !type.IsValueType
+        && type != typeof(string)
+        && type.Namespace?.StartsWith("System", StringComparison.Ordinal) != true
+        && type.Namespace?.StartsWith("EPiServer", StringComparison.Ordinal) != true;
 
     private static IContent CreateWritableContentClone(IContent content)
     {

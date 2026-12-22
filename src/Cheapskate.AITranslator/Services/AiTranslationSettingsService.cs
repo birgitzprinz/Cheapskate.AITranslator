@@ -1,5 +1,6 @@
 using EPiServer.Data.Dynamic;
 using Cheapskate.AITranslator.Models;
+using Microsoft.Extensions.Logging;
 
 namespace Cheapskate.AITranslator.Services;
 
@@ -13,13 +14,16 @@ public sealed class AiTranslationSettingsService : IAiTranslationSettingsService
     private readonly object _sync = new();
     private readonly IReadOnlyDictionary<string, IAiTranslationProvider> _providers;
     private readonly AiTranslationApiKeyProtector _apiKeyProtector;
+    private readonly ILogger<AiTranslationSettingsService> _logger;
 
     public AiTranslationSettingsService(
         IEnumerable<IAiTranslationProvider> providers,
-        AiTranslationApiKeyProtector apiKeyProtector)
+        AiTranslationApiKeyProtector apiKeyProtector,
+        ILogger<AiTranslationSettingsService> logger)
     {
         _providers = providers.ToDictionary(provider => provider.Id, StringComparer.Ordinal);
         _apiKeyProtector = apiKeyProtector;
+        _logger = logger;
     }
 
     public AiTranslationRuntimeSettings Get()
@@ -139,7 +143,7 @@ public sealed class AiTranslationSettingsService : IAiTranslationSettingsService
         var isConfigured = false;
         if (activeConfiguration != null && _providers.TryGetValue(settings.ProviderId, out var provider))
         {
-            typedSettings = DeserializeDecryptedSettings(provider, activeConfiguration);
+            typedSettings = DeserializeDecryptedSettings(provider, activeConfiguration, out _);
             isConfigured = provider.IsConfigured(typedSettings);
         }
 
@@ -161,8 +165,10 @@ public sealed class AiTranslationSettingsService : IAiTranslationSettingsService
             if (!_providers.TryGetValue(record.ProviderId, out var provider))
                 continue;
 
-            var typedSettings = DeserializeDecryptedSettings(provider, record);
-            configurations.Add(provider.ToConfiguration(typedSettings));
+            var typedSettings = DeserializeDecryptedSettings(provider, record, out var apiKeyRequiresReplacement);
+            var configuration = provider.ToConfiguration(typedSettings);
+            configuration.ApiKeyRequiresReplacement = apiKeyRequiresReplacement;
+            configurations.Add(configuration);
         }
 
         return configurations;
@@ -170,10 +176,20 @@ public sealed class AiTranslationSettingsService : IAiTranslationSettingsService
 
     private AiTranslationProviderSettings DeserializeDecryptedSettings(
         IAiTranslationProvider provider,
-        AiTranslationProviderSettingsRecord record)
+        AiTranslationProviderSettingsRecord record,
+        out bool apiKeyRequiresReplacement)
     {
         var settings = provider.DeserializeSettings(record.SettingsJson);
-        settings.ApiKey = _apiKeyProtector.Decrypt(settings.ApiKey);
+        apiKeyRequiresReplacement = false;
+        if (!_apiKeyProtector.TryDecrypt(settings.ApiKey, out var apiKey))
+        {
+            apiKeyRequiresReplacement = true;
+            _logger.LogWarning(
+                "Saved API key for provider {ProviderId} could not be decrypted. An administrator must enter a replacement key.",
+                provider.Id);
+        }
+
+        settings.ApiKey = apiKey;
         return settings;
     }
 

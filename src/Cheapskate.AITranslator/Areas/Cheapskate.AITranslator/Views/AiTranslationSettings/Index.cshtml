@@ -51,6 +51,10 @@
         <main class="ai-translator-content">
             <h1>@ls.GetString(localizationPath + "displayname")</h1>
             <p class="description">@ls.GetString(localizationPath + "description")</p>
+            @if (Model.ProviderConfigurations.Any(configuration => configuration.ApiKeyRequiresReplacement))
+            {
+                <p id="api-key-recovery-notice" class="provider-dialog-error" role="alert">@ls.GetString(localizationPath + "apiKeyReentryRequired")</p>
+            }
             <form action="/cheapskate/ai-translator/settings" method="post">
                 @Html.AntiForgeryToken()
                 <div asp-validation-summary="All" class="validation-summary-errors"></div>
@@ -99,6 +103,7 @@
                             <div class="provider-configuration" data-provider="@configuration.ProviderId">
                                 <input type="hidden" data-field="ProviderId" value="@configuration.ProviderId" />
                                 <input type="hidden" data-field="ApiKey" value="@configuration.ApiKey" />
+                                <input type="hidden" data-field="ApiKeyRequiresReplacement" value="@configuration.ApiKeyRequiresReplacement" />
                                 <input type="hidden" data-field="Endpoint" value="@configuration.Endpoint" />
                                 <input type="hidden" data-field="AzureRegion" value="@configuration.AzureRegion" />
                                 <input type="hidden" data-field="Model" value="@configuration.Model" />
@@ -136,7 +141,7 @@
 
                 <label for="dialog-api-key">@ls.GetString(localizationPath + "apiKey")</label>
                 <input id="dialog-api-key" type="password" autocomplete="new-password" />
-                <span class="help">@ls.GetString(localizationPath + "preconfiguredHelp")</span>
+                <span id="dialog-api-key-help" class="help">@ls.GetString(localizationPath + "preconfiguredHelp")</span>
 
                 <div id="dialog-endpoint-field">
                     <label for="dialog-endpoint">@ls.GetString(localizationPath + "endpoint")</label>
@@ -172,7 +177,9 @@
                  data-save-error="@ls.GetString(localizationPath + "saveProviderError")"
                  data-delete-error="@ls.GetString(localizationPath + "deleteProviderError")"
                  data-dialog-add="@ls.GetString(localizationPath + "addProviderDialogTitle")"
-                 data-dialog-edit="@ls.GetString(localizationPath + "editProviderDialogTitle")"></div>
+                 data-dialog-edit="@ls.GetString(localizationPath + "editProviderDialogTitle")"
+                 data-preconfigured-help="@ls.GetString(localizationPath + "preconfiguredHelp")"
+                 data-api-key-reentry-help="@ls.GetString(localizationPath + "apiKeyReentryHelp")"></div>
             <p id="provider-action-error" role="alert" hidden></p>
         </main>
     </platform-navigation-wrapper>
@@ -303,12 +310,29 @@
                 var name = dialogProvider.value;
                 dialogProviderGuide.textContent = guides[name] || "";
                 dialogProviderGuide.hidden = !guides[name];
+                var existingConfiguration = editingProvider && getConfiguration(editingProvider);
+                var apiKeyNeedsReplacement = existingConfiguration
+                    && getValue(existingConfiguration, "ApiKeyRequiresReplacement").toLowerCase() === "true";
+                document.getElementById("dialog-api-key-help").textContent = apiKeyNeedsReplacement
+                    ? uiText.apiKeyReentryHelp
+                    : uiText.preconfiguredHelp;
                 document.getElementById("dialog-endpoint-field").hidden = name !== "other";
                 document.getElementById("dialog-region-field").hidden = name !== "azure-translator";
                 document.getElementById("dialog-model-field").hidden =
                     ["gemini-flash-lite", "groq-cloud", "other"].indexOf(name) < 0;
                 document.getElementById("dialog-token-limits-field").hidden =
                     ["gemini-flash-lite", "groq-cloud", "other"].indexOf(name) < 0;
+            }
+
+            function updateApiKeyRecoveryNotice() {
+                var notice = document.getElementById("api-key-recovery-notice");
+                if (!notice) {
+                    return;
+                }
+                var needsReplacement = Array.prototype.some.call(configurations.children, function (configuration) {
+                    return getValue(configuration, "ApiKeyRequiresReplacement").toLowerCase() === "true";
+                });
+                notice.hidden = !needsReplacement;
             }
 
             function resetDialogFields(name) {
@@ -372,7 +396,7 @@
                 var configuration = document.createElement("div");
                 configuration.className = "provider-configuration";
                 configuration.dataset.provider = name;
-                ["ProviderId", "ApiKey", "Endpoint", "AzureRegion", "Model", "MaxInputTokens", "MaxOutputTokens"]
+                ["ProviderId", "ApiKey", "ApiKeyRequiresReplacement", "Endpoint", "AzureRegion", "Model", "MaxInputTokens", "MaxOutputTokens"]
                     .forEach(function (field) {
                         var input = document.createElement("input");
                         input.type = "hidden";
@@ -394,6 +418,7 @@
                 var values = {
                     ProviderId: saved.providerId,
                     ApiKey: saved.apiKey,
+                    ApiKeyRequiresReplacement: saved.apiKeyRequiresReplacement,
                     Endpoint: saved.endpoint,
                     AzureRegion: saved.azureRegion,
                     Model: saved.model,
@@ -435,6 +460,7 @@
                     var saved = await response.json();
                     var configuration = getConfiguration(name) || createConfiguration(name);
                     setConfigurationFromResponse(configuration, saved);
+                    updateApiKeyRecoveryNotice();
                     if (!provider.value && configurations.children.length === 1) {
                         provider.value = name;
                     }
@@ -490,6 +516,7 @@
                         if (configuration) {
                             configuration.remove();
                         }
+                        updateApiKeyRecoveryNotice();
                         if (wasActive) {
                             provider.value = "";
                             enabled.checked = false;

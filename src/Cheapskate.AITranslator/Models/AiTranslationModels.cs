@@ -110,6 +110,7 @@ public sealed class AiTranslationProviderConfigurationModel
 {
     public string? ProviderId { get; set; }
     public string? ApiKey { get; set; }
+    public bool ApiKeyRequiresReplacement { get; set; }
     public string? Endpoint { get; set; }
     public string? AzureRegion { get; set; }
     public string? Model { get; set; }
