@@ -165,11 +165,11 @@ CreateLanguageVersionsAsync()
 
   “Local” values are stored as part of the parent property's value: `BlockData`,
   list items, and POCOs. Their direct text leaves can be translated without their
-  own culture-specific marker. Traversing from a local object's property into a
-  further nested container requires that containing property to opt in with
-  `[CultureSpecific]` (or CMS `IsLanguageSpecific` metadata). The root content
-  property that contains the local value must itself pass the root
-  language-specific check above.
+  own culture-specific marker. The root content property that contains a local
+  value must pass the root language-specific check above. Nested CMS properties
+  still require `IsLanguageSpecific` to descend through their `.Value`; once
+  traversal is inside a POCO, nested POCO properties do not require
+  `[CultureSpecific]` (selection properties remain excluded).
 
   | Value encountered | Direct text handling | Conditions for descending into its value |
   | --- | --- | --- |
@@ -177,15 +177,14 @@ CreateLanguageVersionsAsync()
   | `IList` or `IList<T>` | Each non-empty `string` or `XhtmlString` item is queued using an indexed path such as `Items[0]`; URL-like strings are skipped. | Each non-text item is inspected recursively. Lists may contain nested lists, `PropertyData`, local blocks, or POCO items. |
   | Nested `IContent` | An item with `ContentLink.ID != 0` is shared content and is not traversed through this parent path. An item with ID zero is treated as local; its direct text fields follow the CMS property checks below. | Local content properties are traversed only when the containing CMS property is otherwise eligible and `IsLanguageSpecific` is true. Shared content must be processed as its own content item, for example through the separately enabled `ContentArea` traversal. |
   | `BlockData` | A non-empty text value is queued when its property is not metadata, read-only, a recognized selection property, or a non-translatable CMS property type. A block's own scalar fields do not need `IsLanguageSpecific`. | A block property that introduces another list, block, POCO, or other nested value must be eligible and `IsLanguageSpecific`. `ContentArea` is not traversed by this collector. |
-  | POCO/model object | Inspection is enabled for list items and recursively inspected models. A direct `string` or `XhtmlString` field is queued only when it has a public getter and public setter and is not marked with a recognized `SelectOne`/`SelectMany` attribute. | The model property's value is traversed only when it is not a selection property and the property has `[CultureSpecific]`. A public getter is required; the nested container itself need not have a public setter. |
+  | POCO/model object | Inspection is enabled for list items and recursively inspected models. A direct `string` or `XhtmlString` field is queued only when it has a public getter and public setter and is not marked with a recognized `SelectOne`/`SelectMany` attribute. | The model property's value is traversed when it is not a selection property; `[CultureSpecific]` is not required. A public getter is required; the nested container itself need not have a public setter. |
 
   POCO inspection stops for `null`, `ContentArea`, primitive, enum, other
   value-type, `System.*`, and `EPiServer.*` values (except for the explicitly
   handled list, CMS property, local content, and `BlockData` cases above).
   Indexers, properties without public getters, and `null` property values are
-  skipped. A POCO leaf's own `[CultureSpecific]` marker is not required for
-  translation; the marker is required on a POCO property only when it introduces
-  another nested value.
+  skipped. Neither POCO leaves nor properties introducing nested POCO values
+  require `[CultureSpecific]`.
 
   `ContentArea` and `ContentReference` values are not translated as text. Linked
   content is handled separately by `TraverseContentAreas()` when the editor
@@ -264,8 +263,8 @@ CreateLanguageVersionsAsync()
   - A list index must parse, be in range, and target a writable list. This also
     applies to nested lists; after selecting a list item that is itself a list,
     the next list index is allowed to update that inner list.
-  - A CLR/POCO intermediate property must have a public getter, must not be a
-    selection property, and must have `[CultureSpecific]`. A final CLR leaf must
+  - A CLR/POCO intermediate property must have a public getter and must not be a
+    selection property; `[CultureSpecific]` is not required. A final CLR leaf must
     have a public setter, must not be a selection property, and must currently
     contain a `string` or `XhtmlString`.
   - A nested shared `IContent` object (non-zero ID and not the draft being
@@ -320,7 +319,7 @@ CreateLanguageVersionsAsync()
       V1 -- Yes --> F
       V1 -- No --> V2{Writable string or XhtmlString leaf?}
       V2 -- Yes --> V3[Queue leaf; leaf need not be CultureSpecific]
-      V2 -- No --> V4{Nested value and CultureSpecific attribute?}
+      V2 -- No --> V4{Nested value and not a selection property?}
       V4 -- Yes --> Q3
       V4 -- No --> F
       S --> W{Property eligible for direct text?}
@@ -394,7 +393,7 @@ On the first use of version 1.1.0, previous provider configuration stores contai
 Install the package into the Optimizely CMS web project:
 
 ```powershell
-dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.1.2
+dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.1.3
 dotnet restore .\YourCmsProject.csproj
 dotnet build .\YourCmsProject.csproj
 ```

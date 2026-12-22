@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.1.3
+
+- Allow nested POCO traversal and translation application without `[CultureSpecific]` on nested POCO properties, while retaining culture-specific gates on root content properties and CMS property traversal.
+- Add regression tests for collecting and applying translations through non-culture-specific POCO properties.
+
 ## 1.1.2
 
 - Translate text in nested `IList<>`/`List<>`, `PropertyData`, local `BlockData`, and POCO values while requiring culture-specific opt-in on each property that introduces a nested container.

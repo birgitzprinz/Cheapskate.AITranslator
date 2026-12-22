@@ -12,7 +12,7 @@ namespace Cheapskate.AITranslator.Tests;
 public sealed class ListPropertyTranslationTests
 {
     [Fact]
-    public void CollectNestedTranslations_QueuesCultureSpecificListItemText()
+    public void CollectNestedTranslations_QueuesNestedPocoTextWithoutCultureSpecificAttribute()
     {
         var service = (LanguageVersionCreationService)RuntimeHelpers.GetUninitializedObject(
             typeof(LanguageVersionCreationService));
@@ -64,6 +64,11 @@ public sealed class ListPropertyTranslationTests
             {
                 Assert.Equal("QuestionsAndAnswersList[0].CultureSpecificNested.Description", nested.PropertyName);
                 Assert.Equal("Nested local text", nested.SourceText);
+            },
+            nested =>
+            {
+                Assert.Equal("QuestionsAndAnswersList[0].NonCultureSpecificNested.Description", nested.PropertyName);
+                Assert.Equal("Do not descend here", nested.SourceText);
             });
     }
 
@@ -170,6 +175,41 @@ public sealed class ListPropertyTranslationTests
 
         Assert.True(applied);
         Assert.Equal("Translated text", source[0][0]);
+        Assert.True(rootProperty.IsModified);
+    }
+
+    [Fact]
+    public void TryApplyTranslation_AppliesTranslationThroughNonCultureSpecificPocoProperty()
+    {
+        var source = new InterviewTextItem
+        {
+            NonCultureSpecificNested = new NestedTextModel { Description = "Source text" }
+        };
+        var rootProperty = new NestedListPropertyData
+        {
+            Name = "Interview",
+            Value = source,
+            IsLanguageSpecific = true
+        };
+        MarkAsPropertyData(rootProperty);
+        var content = DispatchProxy.Create<IContent, TestContentProxy>();
+        ((TestContentProxy)(object)content).Properties.Add("Interview", rootProperty);
+        object?[] arguments =
+        {
+            content,
+            "Interview.NonCultureSpecificNested.Description",
+            "Translated text",
+            null,
+            false
+        };
+        var applyMethod = typeof(AiTranslationJobProcessor).GetMethod(
+            "TryApplyTranslation",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        var applied = (bool)applyMethod.Invoke(null, arguments)!;
+
+        Assert.True(applied);
+        Assert.Equal("Translated text", source.NonCultureSpecificNested.Description);
         Assert.True(rootProperty.IsModified);
     }
 

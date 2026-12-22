@@ -686,8 +686,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                 projectId,
                 !isSelectionProperty,
                 inspectModelProperties: true,
-                allowNestedValues: !isSelectionProperty
-                    && HasCultureSpecificAttribute(property));
+                allowNestedValues: !isSelectionProperty);
         }
     }
 
@@ -771,10 +770,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         && type != typeof(string)
         && type.Namespace?.StartsWith("System", StringComparison.Ordinal) != true
         && type.Namespace?.StartsWith("EPiServer", StringComparison.Ordinal) != true;
-
-    private static bool HasCultureSpecificAttribute(System.Reflection.PropertyInfo property) =>
-        property.GetCustomAttributes(inherit: true)
-            .Any(attribute => attribute.GetType().Name.Equals("CultureSpecificAttribute", StringComparison.Ordinal));
 
     private static IContent CreateWritableContentClone(IContent content)
     {

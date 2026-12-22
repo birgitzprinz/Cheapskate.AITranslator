@@ -400,8 +400,7 @@ public sealed class AiTranslationJobProcessor
 
             if (!isLast)
             {
-                if (!HasCultureSpecificAttribute(clrProperty)
-                    || HasSelectionAttribute(clrProperty))
+                if (HasSelectionAttribute(clrProperty))
                     return false;
 
                 currentAllowsListValue = true;
@@ -473,10 +472,6 @@ public sealed class AiTranslationJobProcessor
 
     private static object? CreateTranslatedValue(object? currentValue, string translation) =>
         currentValue is XhtmlString ? new XhtmlString(translation) : translation;
-
-    private static bool HasCultureSpecificAttribute(System.Reflection.PropertyInfo property) =>
-        property.GetCustomAttributes(inherit: true)
-            .Any(attribute => attribute.GetType().Name.Equals("CultureSpecificAttribute", StringComparison.Ordinal));
 
     private static bool HasSelectionAttribute(System.Reflection.PropertyInfo property) =>
         property.GetCustomAttributes(inherit: true)
