@@ -160,11 +160,11 @@ public sealed class AiTranslationSettingsControllerTests
         {
             AvailableProviders =
             [
-                new AiTranslationProviderOption(AiTranslationProviderIds.GeminiFlashLite, "gemini"),
-                new AiTranslationProviderOption(AiTranslationProviderIds.AzureTranslator, "azure"),
-                new AiTranslationProviderOption(AiTranslationProviderIds.DeepLFree, "deepl"),
-                new AiTranslationProviderOption(AiTranslationProviderIds.GroqCloud, "groq"),
-                new AiTranslationProviderOption(AiTranslationProviderIds.Other, "other")
+                new AiTranslationProviderOption(AiTranslationProviderIds.GeminiFlashLite, "gemini", true),
+                new AiTranslationProviderOption(AiTranslationProviderIds.AzureTranslator, "azure", false),
+                new AiTranslationProviderOption(AiTranslationProviderIds.DeepLFree, "deepl", false),
+                new AiTranslationProviderOption(AiTranslationProviderIds.GroqCloud, "groq", true),
+                new AiTranslationProviderOption(AiTranslationProviderIds.Other, "other", true)
             ]
         };
         public AiTranslationSettingsPageModel? SavedSettings { get; private set; }

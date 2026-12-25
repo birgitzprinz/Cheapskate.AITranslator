@@ -9,6 +9,7 @@ The first published package release is **1.1.0**. Versions 1.0.11 through 1.0.20
 - .NET 8.
 - Optimizely CMS 12.x.
 - A CMS application with Shell UI and edit UI packages enabled.
+- The CMS TinyMCE package for the rich-text assistant control.
 - At least one configured site language for target language branches.
 - An API key for the selected provider when AI translation is enabled.
 
@@ -19,7 +20,7 @@ This package is compatible with CMS versions `>= 12.0.0` and `< 13.0.0`. CMS 13 
 Install the package into the Optimizely CMS web project:
 
 ```powershell
-dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.1.3
+dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.2.0
 dotnet restore .\YourCmsProject.csproj
 dotnet build .\YourCmsProject.csproj
 ```
@@ -78,6 +79,7 @@ HTTP 429 and provider responses that explicitly indicate exhausted quota are sur
 2. Open **Settings > AI Translator**.
 3. Add a configuration for each provider you want to use, then choose one configured provider.
 4. Enable **AI translation** and save the settings.
+5. To enable interactive writing assistance, select a configured chat-completion provider and check **Enable Writing Assistant**. This option is unavailable for Azure Translator and DeepL and does not require **AI translation** to be enabled.
 
 Available providers:
 
@@ -91,19 +93,55 @@ The model field and input/output token limits are available for Gemini, GroqClou
 
 Provider API keys are encrypted in the CMS settings store and are not written to source control.
 
+## Writing Assistant
+
+The optional Writing Assistant helps edit text directly in CMS fields. It is
+available for single-line strings, `UIHint.Textarea` fields, and `XhtmlString`
+fields using the CMS TinyMCE editor. The feature requires a configured
+chat-completion provider: Gemini, GroqCloud, or a custom OpenAI-compatible
+provider. Azure Translator and DeepL do not support this feature.
+
+Writing Assistant is enabled separately from **AI translation**. It uses
+interactive requests rather than Hangfire jobs. The assistant sends the
+selected field's current value to the configured provider and displays the
+response for review; it does not save or publish CMS content by itself.
+
+Actions:
+
+- **Ask**: enter a custom instruction for the current field.
+- **Translate**: translate into the language of the content branch being edited.
+- **Summarize**, **Elaborate**, **Shorten**, **Refine**, and **Check spelling & grammar**: transform the current field text.
+- **Change tone**: choose a tone and rewrite the field while preserving its meaning.
+
+For rich text, the preview retains allowed HTML formatting. The result is
+sanitized before preview and application; unsupported markup and unsafe link
+protocols are removed.
+
+See the [Writing Assistant technical guide](https://github.com/birgitzprinz/Cheapskate.AITranslator/blob/CMS-12-base/docs/writing-assistant.md)
+for details about the CMS editor wrappers and request flow.
+
 ## User guide
 
-1. Open localizable content in the CMS editor.
-2. Select the skate icon command **Create Language Versions**.
+1. Open localizable non-catalog content in the CMS editor.
+2. Select the skate icon command **Create Language Versions**. The command is unavailable for Commerce catalog content because Commerce manages those language versions.
 3. Choose all missing languages or one specific language.
 4. Optionally select an existing CMS project or create a new project for the generated drafts.
-5. Check **Include linked contents** to create and translate content referenced from ContentArea properties.
-6. Check **Translate linked catalog contents** to opt in to Commerce catalog content; it is skipped, including draft creation, by default.
-7. Check **Include child pages recursively** to process all descendant pages.
-8. Check **Use AI translation after creating drafts** when AI translation is configured.
-9. Optionally choose a translation tone and create the drafts.
+5. Check **Include linked contents** to create and translate non-catalog content referenced from ContentArea properties.
+6. Check **Include child pages recursively** to process all descendant pages.
+7. Check **Use AI translation after creating drafts** when AI translation is configured.
+8. Optionally choose a translation tone and create the drafts.
 
-Language creation always creates draft versions and never publishes content. Selected linked content and child pages are processed once per language. Commerce content inheriting from `CatalogContentBase` is excluded unless **Translate linked catalog contents** is checked. AI translation runs in persistent Hangfire jobs after draft creation and the dialog reports translation progress. Job payloads and completed translation batches are checkpointed in the CMS Dynamic Data Store so retries can resume without repeating completed API calls.
+Language creation always creates draft versions and never publishes content. Selected linked content and child pages are processed once per language. Commerce content inheriting from `CatalogContentBase` is always skipped because Commerce manages those language versions. AI translation runs in persistent Hangfire jobs after draft creation and the dialog reports translation progress. Job payloads and completed translation batches are checkpointed in the CMS Dynamic Data Store so retries can resume without repeating completed API calls.
+
+### Using the Writing Assistant
+
+1. Open a supported text or rich-text field in an editable content branch.
+2. Select the **Writing Assistant** control beside the field or inside the TinyMCE editing area.
+3. Choose an action. **Ask** opens an instruction box; enter a prompt and select **Send**. Other actions generate a result immediately. **Change tone** first asks you to choose a tone.
+4. Review the generated result. Select **Cancel** or close the dialog to leave the field unchanged; select **Use result** to apply it.
+5. The editor is marked as changed through its normal value/change APIs. Use the CMS's normal save or auto-save workflow to persist the content.
+
+For TinyMCE, the assistant control is outside the configured toolbar and does not replace toolbar settings. It is unavailable when Writing Assistant is disabled or the active provider does not support chat completion. Provider quota and rate-limit errors are shown without changing the field.
 
 This project uses AI-assisted development alongside human review, testing, and maintenance.
 

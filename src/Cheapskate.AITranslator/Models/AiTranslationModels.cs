@@ -31,6 +31,7 @@ public static class AiTranslationProviderIds
         };
 }
 
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum TranslationTone
 {
     Neutral,
@@ -118,11 +119,15 @@ public sealed class AiTranslationProviderConfigurationModel
     public int MaxOutputTokens { get; set; } = AiTranslationSettings.DefaultMaxOutputTokens;
 }
 
-public sealed record AiTranslationProviderOption(string Id, string LocalizationKey);
+public sealed record AiTranslationProviderOption(
+    string Id,
+    string LocalizationKey,
+    bool UsesChatCompletionApi);
 
 public sealed class AiTranslationSettingsPageModel
 {
     public bool Enabled { get; set; }
+    public bool EnableAiAssistant { get; set; }
     public string ProviderId { get; set; } = string.Empty;
     public bool ConserveApiCalls { get; set; } = true;
     public List<AiTranslationProviderConfigurationModel> ProviderConfigurations { get; set; } = [];
@@ -132,17 +137,20 @@ public sealed class AiTranslationSettingsPageModel
 public sealed class AiTranslationRuntimeSettings
 {
     public bool Enabled { get; set; }
+    public bool EnableAiAssistant { get; set; }
     public string ProviderId { get; set; } = string.Empty;
     public bool ConserveApiCalls { get; set; } = true;
     public bool IsConfigured { get; set; }
     public AiTranslationProviderSettings? ProviderSettings { get; set; }
 
     public bool UsesChatCompletionApi => ProviderSettings is ChatCompletionProviderSettings;
+    public bool IsAiAssistantAvailable => EnableAiAssistant && IsConfigured && UsesChatCompletionApi;
 }
 
 public sealed class AiTranslationSettingsRecord
 {
     public bool Enabled { get; set; }
+    public bool EnableAiAssistant { get; set; }
     public string ProviderId { get; set; } = string.Empty;
     public bool ConserveApiCalls { get; set; } = true;
 }

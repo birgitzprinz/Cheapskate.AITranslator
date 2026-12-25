@@ -20,7 +20,7 @@ CMS 13 is intentionally not supported by this branch because CMS 13 changed the 
 
 ## Release version
 
-The first published package release is **1.1.0**. Versions 1.0.11 through 1.0.20 were development versions and were not published to the Optimizely NuGet feed; their changes are consolidated in this release.
+The current stable release is **1.2.0**.
 
 ## Features
 
@@ -33,6 +33,7 @@ The first published package release is **1.1.0**. Versions 1.0.11 through 1.0.20
 - Copies language-specific properties and preserves inherited properties.
 - Supports Google Gemini, GroqCloud, Azure Translator, DeepL API Free, and custom OpenAI-compatible endpoints.
 - Runs AI translation as persistent Hangfire jobs after draft creation and reports live item progress.
+- Provides the optional **Writing Assistant** for single-line text, textarea, and TinyMCE rich-text fields, with generated results previewed before use.
 - Uses configurable input/output token limits for chat-completion providers; native Azure and DeepL requests use their provider-specific limits.
 - Provides localized Dojo editor UI and an icon-only toolbar command.
 
@@ -59,6 +60,10 @@ flowchart TD
     Settings[Settings MVC page] --> SettingsController[AiTranslationSettingsController]
     SettingsController --> Store[Optimizely Dynamic Data Store]
     Creation --> Store
+    EditFields[CMS text and rich-text editors] --> Assistant[AI Assistant dialog]
+    Assistant --> AssistantController[AiAssistantController]
+    AssistantController --> Provider
+    AssistantController --> Repository
 ```
 
 ### Main components
@@ -70,7 +75,12 @@ flowchart TD
 - `Services/AiTranslationJobStore.cs`: persists job payloads, translated results, and progress in Optimizely Dynamic Data Store.
 - `Services/TranslationProviderClients.cs`: provider-specific HTTP clients and the shared OpenAI-compatible chat-completions implementation.
 - `Controllers/AiTranslationSettingsController.cs`: administrator settings page and provider-default handling.
+- `Controllers/AiAssistantController.cs`: authenticated, anti-forgery-protected assistant requests with per-content edit authorization and language resolution.
+- `Services/AiAssistantService.cs`: server-owned action prompts, request limits, and interactive provider generation.
+- `Infrastructure/Episerver/AiAssistantEditorDescriptors.cs`: Optimizely editor descriptor registrations that retain the CMS native text, textarea, and XhtmlString editor behavior.
+- `ClientResources/AiAssistantEditorMixin.js` and `ClientResources/AiAssistantTinyMceEditor.js`: Dojo wrappers that add the assistant control to native editors without changing per-field TinyMCE toolbar settings.
 - `ClientResources/commands/CreateLanguageVersionsCommand.js`: editor command and i18n-backed tooltip.
+- `ClientResources/AiAssistantClient.js`: reusable assistant menu, preview dialog, request handling, and safe apply behavior for text and TinyMCE editors.
 - `ClientResources/widgets/LanguageVersionCreatorDialog.js`: language selection, recursive content options, project targeting, AI option, tone selection, and job progress.
 - `Create-ModuleZip.ps1`: stages `module.config` and client resources into the versioned protected module ZIP.
 
@@ -112,6 +122,23 @@ CreateLanguageVersionsAsync()
   -> IContentRepository.Save()
   -> dialog polls translation-status/{jobId} and updates the progress bar
 ```
+
+### Interactive AI Assistant
+
+The optional **Enable Writing Assistant** setting is separate from **AI translation**.
+It is available when the selected, configured provider supports chat completion.
+The assistant supports Ask, Translate, Summarize, Elaborate, Shorten, Refine,
+Check spelling & grammar, and Change tone. The string and textarea widgets wrap
+Optimizely's native editors; the XhtmlString widget wraps Optimizely's TinyMCE
+editor and places the control in its editing area instead of registering a
+toolbar plugin. This preserves existing per-property TinyMCE toolbar settings.
+
+The editor submits one interactive request to
+`/api/cheapskate/ai-translator/assistant`; the server resolves the edited
+content branch's language and checks edit access. Results stay in a review
+dialog until **Use result** is selected. The assistant does not save or publish
+content and does not use Hangfire. See the [Writing Assistant guide](docs/writing-assistant.md)
+for the user workflow, widget integration, and security details.
 
   ### Property cloning and translation selection
 
@@ -393,7 +420,7 @@ On the first use of version 1.1.0, previous provider configuration stores contai
 Install the package into the Optimizely CMS web project:
 
 ```powershell
-dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.1.3
+dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.2.0
 dotnet restore .\YourCmsProject.csproj
 dotnet build .\YourCmsProject.csproj
 ```
@@ -405,13 +432,12 @@ Restart the CMS application after installation. The package registers the protec
 3. Open localizable content in the editor and select the skate icon command **Create Language Versions**.
 4. Choose all missing languages or one specific language.
 5. Optionally add the generated drafts to an existing CMS project or create a project for this batch.
-6. Check **Include linked contents** to create and translate content referenced from `ContentArea` properties.
-7. Check **Translate linked catalog contents** to opt in to Commerce catalog content; it is skipped, including draft creation, by default.
-8. Check **Include child pages recursively** to process all descendant pages.
-9. Check **Use AI translation after creating drafts** when AI translation is configured.
-10. Optionally choose a translation tone and create the drafts.
+6. Check **Include linked contents** to create and translate non-catalog content referenced from `ContentArea` properties.
+7. Check **Include child pages recursively** to process all descendant pages.
+8. Check **Use AI translation after creating drafts** when AI translation is configured.
+9. Optionally choose a translation tone and create the drafts.
 
-Language creation always creates draft versions and never publishes content. Linked content and child pages are processed once per language when selected. Commerce content inheriting from `CatalogContentBase` is excluded unless **Translate linked catalog contents** is checked. Drafts are linked to the selected project, and translated properties remain in that project. AI translation runs in persistent Hangfire jobs after draft creation; the dialog polls the job status and updates a progress bar as translation work finishes.
+Language creation always creates draft versions and never publishes content. Linked content and child pages are processed once per language when selected. Commerce content inheriting from `CatalogContentBase` is always skipped because Commerce manages those language versions. Drafts are linked to the selected project, and translated properties remain in that project. AI translation runs in persistent Hangfire jobs after draft creation; the dialog polls the job status and updates a progress bar as translation work finishes.
 
 The NuGet package contains the shorter end-user guide from [nuget/README.md](nuget/README.md).
 

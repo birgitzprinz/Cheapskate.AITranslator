@@ -1,0 +1,32 @@
+define({
+    root: {
+        buttonText: "AI",
+        buttonLabel: "Writing Assistant",
+        menuLabel: "Writing Assistant actions",
+        ask: "Ask",
+        translate: "Translate",
+        translateToLoading: "Translate (loading language...)",
+        translateTo: "Translate to {language}",
+        summarize: "Summarize",
+        elaborate: "Elaborate",
+        shorten: "Shorten",
+        refine: "Refine",
+        checkSpellingAndGrammar: "Check spelling & grammar",
+        changeTone: "Change tone",
+        dialogTitle: "Writing Assistant",
+        promptLabel: "What would you like the assistant to do?",
+        resultLabel: "Review result",
+        send: "Send",
+        useResult: "Use result",
+        cancel: "Cancel",
+        loading: "Generating a response...",
+        emptySource: "Enter some text in this field before using this action.",
+        promptRequired: "Enter a prompt before sending.",
+        quotaError: "The AI provider quota or rate limit was reached. Ask your site administrator to review provider billing or limits.",
+        unavailableError: "The AI assistant is unavailable. Ask your site administrator to check its settings.",
+        genericError: "The AI request failed. Your field was not changed; try again later.",
+        staleValue: "This field changed while the response was being generated. Replace the latest value with this result?",
+        networkError: "The AI service could not be reached. Your field was not changed; try again later."
+    },
+    "en": true
+});

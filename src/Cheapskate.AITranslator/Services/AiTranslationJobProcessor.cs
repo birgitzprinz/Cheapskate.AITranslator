@@ -598,7 +598,7 @@ public sealed class AiTranslationJobProcessor
 
     private static IContent GetWritableClone(IContent content)
     {
-        var method = content.GetType().GetMethod("CreateWritableClone", Type.EmptyTypes)
+        var method = WritableCloneMethodResolver.Resolve(content.GetType(), typeof(object))
             ?? throw new InvalidOperationException($"Content type '{content.GetType().FullName}' does not support writable cloning.");
         return method.Invoke(content, null) as IContent
             ?? throw new InvalidOperationException($"Content type '{content.GetType().FullName}' returned no writable clone.");

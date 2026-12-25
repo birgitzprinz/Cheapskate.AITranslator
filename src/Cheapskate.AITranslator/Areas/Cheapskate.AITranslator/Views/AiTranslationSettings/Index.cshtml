@@ -7,6 +7,7 @@
 
 @model Cheapskate.AITranslator.Models.AiTranslationSettingsPageModel
 @using EPiServer.Framework.Localization
+@inject Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Antiforgery.AntiforgeryOptions> AntiforgeryOptions
 @{
     Layout = string.Empty;
     var ls = LocalizationService.Current;
@@ -59,14 +60,23 @@
             <form action="/cheapskate/ai-translator/settings" method="post">
                 @Html.AntiForgeryToken()
                 <div asp-validation-summary="All" class="validation-summary-errors"></div>
-                <label><input asp-for="Enabled" type="checkbox" /> @ls.GetString(localizationPath + "enable")</label>
+                <label>
+                    <input asp-for="Enabled" type="checkbox" /> @ls.GetString(localizationPath + "enable")
+                    <span class="help">@ls.GetString(localizationPath + "enableHelp")</span>
+                </label>
+                <input asp-for="EnableAiAssistant" type="hidden" />
+                <label id="ai-assistant-setting">
+                    <input id="enable-ai-assistant-toggle" type="checkbox" checked="@Model.EnableAiAssistant" />
+                    @ls.GetString(localizationPath + "enableAiAssistant")
+                    <span class="help">@ls.GetString(localizationPath + "enableAiAssistantHelp")</span>
+                </label>
 
                 <label asp-for="ProviderId">@ls.GetString(localizationPath + "activeTranslationProvider")</label>
                 <select asp-for="ProviderId" id="provider">
                     <option value="">@ls.GetString(localizationPath + "noProvider")</option>
                     @foreach (var provider in Model.AvailableProviders)
                     {
-                        <option value="@provider.Id">@ls.GetString(localizationPath + provider.LocalizationKey)</option>
+                        <option value="@provider.Id" data-chat-completion="@provider.UsesChatCompletionApi.ToString().ToLowerInvariant()">@ls.GetString(localizationPath + provider.LocalizationKey)</option>
                     }
                 </select>
 
@@ -119,6 +129,8 @@
 
                 <section class="setup-guide" aria-labelledby="setup-guide-title">
                     <strong id="setup-guide-title">@ls.GetString(localizationPath + "setupGuide")</strong>
+                    <p><strong>@ls.GetString(localizationPath + "enable"):</strong> @ls.GetString(localizationPath + "enableHelp")</p>
+                    <p><strong>@ls.GetString(localizationPath + "enableAiAssistant"):</strong> @ls.GetString(localizationPath + "enableAiAssistantHelp")</p>
                     <p>@ls.GetString(localizationPath + "generalGuide")</p>
                 </section>
 
@@ -171,6 +183,7 @@
             </dialog>
 
             <div id="provider-ui-text" hidden
+                 data-antiforgery-header="@AntiforgeryOptions.Value.HeaderName"
                  data-none="@ls.GetString(localizationPath + "noProviderConfigurations")"
                  data-active="@ls.GetString(localizationPath + "activeProviderStatus")"
                  data-inactive="@ls.GetString(localizationPath + "inactiveProviderStatus")"
@@ -189,6 +202,9 @@
             var form = document.querySelector("form");
             var enabled = document.getElementById("Enabled");
             var provider = document.getElementById("provider");
+            var assistantSetting = document.getElementById("ai-assistant-setting");
+            var assistantToggle = document.getElementById("enable-ai-assistant-toggle");
+            var assistantPreference = document.getElementById("EnableAiAssistant");
             var addProvider = document.getElementById("add-provider");
             var tableBody = document.getElementById("provider-table-body");
             var configurations = document.getElementById("provider-configurations");
@@ -304,6 +320,12 @@
                 } else {
                     enabled.disabled = false;
                 }
+                var activeOption = provider.options[provider.selectedIndex];
+                var assistantProviderAvailable = !!activeOption
+                    && activeOption.dataset.chatCompletion === "true"
+                    && hasProvider(provider.value);
+                assistantSetting.hidden = !assistantProviderAvailable;
+                assistantPreference.value = assistantToggle.checked ? "true" : "false";
                 renderTable();
             }
 
@@ -415,6 +437,14 @@
                 return form.querySelector('input[name="__RequestVerificationToken"]').value;
             }
 
+            function getAntiForgeryHeaders() {
+                var headers = {};
+                if (uiText.antiforgeryHeader) {
+                    headers[uiText.antiforgeryHeader] = getAntiForgeryToken();
+                }
+                return headers;
+            }
+
             function setConfigurationFromResponse(configuration, saved) {
                 var values = {
                     ProviderId: saved.providerId,
@@ -446,12 +476,11 @@
                 saveButton.disabled = true;
                 providerActionError.hidden = true;
                 try {
+                    var headers = getAntiForgeryHeaders();
+                    headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
                     var response = await fetch(form.action + "/providers", {
                         method: "POST",
-                        headers: {
-                            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-                            "RequestVerificationToken": getAntiForgeryToken()
-                        },
+                        headers: headers,
                         body: body.toString()
                     });
                     if (!response.ok) {
@@ -504,9 +533,7 @@
                     try {
                         var response = await fetch(form.action + "/providers/" + encodeURIComponent(name), {
                             method: "DELETE",
-                            headers: {
-                                "RequestVerificationToken": getAntiForgeryToken()
-                            }
+                            headers: getAntiForgeryHeaders()
                         });
                         if (!response.ok) {
                             throw new Error(uiText.deleteError);
@@ -531,6 +558,9 @@
             });
 
             provider.addEventListener("change", updateProviderChoices);
+            assistantToggle.addEventListener("change", function () {
+                assistantPreference.value = assistantToggle.checked ? "true" : "false";
+            });
             Array.prototype.forEach.call(dialogProvider.options, function (option) {
                 if (option.value) {
                     providerNames[option.value] = option.text;

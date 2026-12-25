@@ -3,13 +3,15 @@ define([
     "xstyle/css!cheapskate/LanguageVersionCreator.css",
     "epi/_Module",
     "epi/dependency",
-    "cheapskate/commands/LanguageVersionCreatorToolbarProvider"
+    "cheapskate/commands/LanguageVersionCreatorToolbarProvider",
+    "cheapskate/AiAssistantInitializer"
 ], function (
     declare,
     css,
     _Module,
     dependency,
-    LanguageVersionCreatorToolbarProvider
+    LanguageVersionCreatorToolbarProvider,
+    AiAssistantInitializer
 ) {
     return declare([_Module], {
         initialize: function () {
@@ -19,6 +21,9 @@ define([
             if (commandregistry && commandregistry.registerProvider) {
                 commandregistry.registerProvider("epi.cms.globalToolbar", new LanguageVersionCreatorToolbarProvider());
             }
+
+            this.aiAssistantInitializer = new AiAssistantInitializer();
+            this.aiAssistantInitializer.startup();
         }
     });
 });

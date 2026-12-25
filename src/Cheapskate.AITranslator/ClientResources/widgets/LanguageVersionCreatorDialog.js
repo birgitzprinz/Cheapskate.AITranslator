@@ -8,6 +8,7 @@ define([
     "dojo/topic",
     "dojo/window",
     "dojo/i18n!cheapskate/nls/LanguageVersionCreator",
+    "cheapskate/TranslationTones",
     "dijit/_WidgetBase",
     "dijit/_TemplatedMixin",
     "dijit/_WidgetsInTemplateMixin",
@@ -22,6 +23,7 @@ define([
     topic,
     win,
     i18n,
+    translationTones,
     _WidgetBase,
     _TemplatedMixin,
     _WidgetsInTemplateMixin,
@@ -222,20 +224,6 @@ define([
                 innerHTML: i18n.includeLinkedContents
             }, linkedContentsOption);
 
-            var linkedCatalogContentsOption = domConstruct.create("label", {
-                title: i18n.includeLinkedCatalogContentsTooltip,
-                style: "display: block; margin-top: 8px; cursor: pointer;"
-            }, form);
-            this._linkedCatalogContentsCheckbox = domConstruct.create("input", {
-                type: "checkbox",
-                checked: false,
-                title: i18n.includeLinkedCatalogContentsTooltip,
-                style: "margin-right: 6px;"
-            }, linkedCatalogContentsOption);
-            domConstruct.create("span", {
-                innerHTML: i18n.includeLinkedCatalogContents
-            }, linkedCatalogContentsOption);
-
             var childPagesOption = domConstruct.create("label", {
                 title: i18n.includeChildPagesTooltip,
                 style: "display: block; margin-top: 8px; cursor: pointer;"
@@ -324,15 +312,7 @@ define([
                 this._toneSelect = domConstruct.create("select", {
                     style: "padding: 4px 8px; border-radius: 3px; border: 1px solid #ccc;"
                 }, toneOption);
-                [
-                    ["Neutral", i18n.toneNeutral],
-                    ["Formal", i18n.toneFormal],
-                    ["Academic", i18n.toneAcademic],
-                    ["Casual", i18n.toneCasual],
-                    ["Business", i18n.toneBusiness],
-                    ["Humorous", i18n.toneHumorous],
-                    ["Sarcastic", i18n.toneSarcastic]
-                ].forEach(function (tone) {
+                translationTones.forEach(function (tone) {
                     domConstruct.create("option", {
                         value: tone[0],
                         innerHTML: tone[1]
@@ -394,7 +374,6 @@ define([
                 targetLanguages: targetLanguages,
                 includeLinkedContents: !!this._linkedContentsCheckbox.checked,
                 includeChildPages: !!this._childPagesCheckbox.checked,
-                includeLinkedCatalogContents: !!this._linkedCatalogContentsCheckbox.checked,
                 useAiTranslation: !!(this._aiCheckbox && this._aiCheckbox.checked),
                 tone: this._toneSelect ? this._toneSelect.value : "Neutral",
                 projectId: !(this._createProjectCheckbox && this._createProjectCheckbox.checked)

@@ -4,12 +4,12 @@
     <id>Cheapskate.AITranslator</id>
     <version>$version$</version>
     <authors>Linh Doan</authors>
-    <description>Optimizely CMS 12 add-on for creating draft language versions and optionally translating language-specific text properties through Google Gemini, Groq, Azure Translator, DeepL, or a custom provider.</description>
-    <summary>Optimizely CMS language-version cloning with optional background AI translation.</summary>
-    <releaseNotes>Supports nested list and local-value translation with correct CMS change tracking; nested POCO properties no longer require CultureSpecific while root content properties and CMS property traversal retain culture-specific safeguards. Allows administrators to recover from undecryptable provider API keys by entering replacements.</releaseNotes>
+    <description>Optimizely CMS 12 add-on for creating draft language versions, background AI translation, and an interactive Writing Assistant for text and rich-text editors.</description>
+    <summary>Optimizely CMS language versions, background translation, and Writing Assistant.</summary>
+    <releaseNotes>Version 1.2.0 adds configurable translation providers, project-aware recursive draft creation, persistent background translation jobs, and the optional Writing Assistant for text, textarea, and TinyMCE editors.</releaseNotes>
     <projectUrl>https://github.com/birgitzprinz/Cheapskate.AITranslator</projectUrl>
     <repository type="git" url="https://github.com/birgitzprinz/Cheapskate.AITranslator.git" />
-    <tags>Optimizely CMS EPiServer CMS 12 localization translation AI language versions content editor</tags>
+    <tags>Optimizely CMS EPiServer CMS 12 localization translation AI language versions content editor writing assistant</tags>
     <license type="expression">MIT</license>
     <readme>README.md</readme>
     <icon>skate-icon.png</icon>
@@ -32,6 +32,7 @@
     <file src="bin\$configuration$\net8.0\Cheapskate.AITranslator.pdb" target="lib\net8.0" />
     <file src="bin\$configuration$\net8.0\Cheapskate.AITranslator.zip" target="contentFiles\any\any\modules\_protected\Cheapskate.AITranslator" />
     <file src="..\..\nuget\README.md" target="README.md" />
+    <file src="..\..\docs\writing-assistant.md" target="docs\writing-assistant.md" />
     <file src="..\..\LICENSE" target="LICENSE" />
     <file src="..\..\assets\skate-icon.png" target="skate-icon.png" />
     <file src="..\..\assets\skate-icon.png" target="assets\skate-icon.png" />

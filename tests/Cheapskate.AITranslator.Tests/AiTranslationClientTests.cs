@@ -174,6 +174,77 @@ public sealed class AiTranslationClientTests
     }
 
     [Fact]
+    public async Task ChatCompletionProvider_GeneratesOneResponseUsingSeparateSystemAndContentMessages()
+    {
+        var handler = new RecordingHandler("{\"choices\":[{\"message\":{\"content\":\"A reviewed result\"}}]}");
+        var client = CreateClient(handler);
+        var providerSettings = new GeminiProviderSettings
+        {
+            Endpoint = "https://example.test/gemini",
+            ApiKey = GetSecret("CHEAPSKATE_GEMINI_API_KEY"),
+            Model = "gemini-3.5-flash-lite"
+        };
+        var settings = RuntimeSettings(AiTranslationProviderIds.GeminiFlashLite, providerSettings);
+
+        var result = await client.GenerateAsync("Return only the answer.", "Source content", settings);
+
+        Assert.Equal("A reviewed result", result);
+        Assert.Equal(providerSettings.ApiKey, handler.Request!.Headers.Authorization!.Parameter);
+        using var requestBody = JsonDocument.Parse(handler.RequestBody!);
+        var messages = requestBody.RootElement.GetProperty("messages");
+        Assert.Equal("system", messages[0].GetProperty("role").GetString());
+        Assert.Equal("Return only the answer.", messages[0].GetProperty("content").GetString());
+        Assert.Equal("user", messages[1].GetProperty("role").GetString());
+        Assert.Equal("Source content", messages[1].GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task GenerateAsync_RejectsPureTranslationProvider()
+    {
+        var client = CreateClient(new RecordingHandler("{}"));
+        var settings = RuntimeSettings(AiTranslationProviderIds.AzureTranslator, new AzureTranslatorProviderSettings
+        {
+            Endpoint = "https://example.test/translate",
+            ApiKey = GetSecret("CHEAPSKATE_AZURE_TRANSLATOR_API_KEY")
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => client.GenerateAsync("system", "source", settings));
+    }
+
+    [Fact]
+    public async Task GenerateAsync_PropagatesCancellation()
+    {
+        var client = CreateClient(new RecordingHandler("{\"choices\":[{\"message\":{\"content\":\"result\"}}]}"));
+        var settings = RuntimeSettings(AiTranslationProviderIds.GeminiFlashLite, new GeminiProviderSettings
+        {
+            Endpoint = "https://example.test/gemini",
+            ApiKey = GetSecret("CHEAPSKATE_GEMINI_API_KEY"),
+            Model = "gemini-2.5-flash-lite"
+        });
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.GenerateAsync("system", "source", settings, cancellation.Token));
+    }
+
+    [Fact]
+    public async Task GenerateAsync_RejectsMalformedProviderResponse()
+    {
+        var client = CreateClient(new RecordingHandler("{\"choices\":[]}"));
+        var settings = RuntimeSettings(AiTranslationProviderIds.GeminiFlashLite, new GeminiProviderSettings
+        {
+            Endpoint = "https://example.test/gemini",
+            ApiKey = GetSecret("CHEAPSKATE_GEMINI_API_KEY"),
+            Model = "gemini-2.5-flash-lite"
+        });
+
+        await Assert.ThrowsAsync<IndexOutOfRangeException>(() =>
+            client.GenerateAsync("system", "source", settings));
+    }
+
+    [Fact]
     public async Task DeepL_SplitsBatchesToKeepEncodedRequestBodiesWithin128KiB()
     {
         var handler = new RecordingDeepLHandler();

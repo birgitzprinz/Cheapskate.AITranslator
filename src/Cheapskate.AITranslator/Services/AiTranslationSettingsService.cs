@@ -44,11 +44,15 @@ public sealed class AiTranslationSettingsService : IAiTranslationSettingsService
             return new AiTranslationSettingsPageModel
             {
                 Enabled = settings.Enabled && hasActiveConfiguration,
+                EnableAiAssistant = settings.EnableAiAssistant,
                 ProviderId = hasActiveConfiguration ? settings.ProviderId : string.Empty,
                 ConserveApiCalls = settings.ConserveApiCalls,
                 ProviderConfigurations = configurations,
                 AvailableProviders = _providers.Values
-                    .Select(provider => new AiTranslationProviderOption(provider.Id, provider.LocalizationKey))
+                    .Select(provider => new AiTranslationProviderOption(
+                        provider.Id,
+                        provider.LocalizationKey,
+                        provider.UsesChatCompletionApi))
                     .ToList()
             };
         }
@@ -75,6 +79,7 @@ public sealed class AiTranslationSettingsService : IAiTranslationSettingsService
             SaveSettings(new AiTranslationSettingsRecord
             {
                 Enabled = settings.Enabled,
+                EnableAiAssistant = settings.EnableAiAssistant,
                 ProviderId = settings.ProviderId,
                 ConserveApiCalls = settings.ConserveApiCalls
             });
@@ -126,6 +131,7 @@ public sealed class AiTranslationSettingsService : IAiTranslationSettingsService
                 SaveSettings(new AiTranslationSettingsRecord
                 {
                     Enabled = false,
+                    EnableAiAssistant = settings.EnableAiAssistant,
                     ProviderId = string.Empty,
                     ConserveApiCalls = settings.ConserveApiCalls
                 });
@@ -150,6 +156,7 @@ public sealed class AiTranslationSettingsService : IAiTranslationSettingsService
         return new AiTranslationRuntimeSettings
         {
             Enabled = settings.Enabled,
+            EnableAiAssistant = settings.EnableAiAssistant,
             ProviderId = settings.ProviderId,
             ConserveApiCalls = settings.ConserveApiCalls,
             IsConfigured = isConfigured,

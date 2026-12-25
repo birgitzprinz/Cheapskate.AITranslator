@@ -13,7 +13,7 @@ namespace Cheapskate.AITranslator.Services;
 public class LanguageVersionCreationService : ILanguageVersionCreationService
 {
     private const string CommerceCatalogContentBaseTypeName = "EPiServer.Commerce.Catalog.ContentTypes.CatalogContentBase";
-    private const string CommerceCatalogSkipReason = "Commerce catalog content is excluded unless 'Translate linked catalog contents' is selected.";
+    private const string CommerceCatalogSkipReason = "Commerce catalog language versions are managed by Commerce and are not created by this tool.";
 
     private readonly IContentRepository _contentRepository;
     private readonly IContentTypeRepository _contentTypeRepository;
@@ -45,15 +45,17 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
     }
 
     // Cheap, single-lookup check used by the CMS toolbar command to decide whether to enable
-    // itself. Deliberately avoids the heavier GetLanguageOptions (language branches + enabled
-    // languages enumeration) so the button reacts instantly to selection changes.
+    // itself. Catalog content is excluded because Commerce manages its language versions.
+    // Deliberately avoids the heavier GetLanguageOptions call.
     public bool IsContentLocalizable(ContentReference contentLink)
     {
         if (ContentReference.IsNullOrEmpty(contentLink))
             throw new ArgumentNullException(nameof(contentLink));
 
         var content = _contentRepository.Get<IContent>(contentLink);
-        return content is ILocalizable && !IsSysRoot(content);
+        return content is ILocalizable
+            && !IsCommerceCatalogContent(content)
+            && !IsSysRoot(content);
     }
 
     public ContentLanguageOptionsResult GetLanguageOptions(ContentReference contentLink)
@@ -62,8 +64,13 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             throw new ArgumentNullException(nameof(contentLink));
 
         var rootContent = _contentRepository.Get<IContent>(contentLink);
-        if (rootContent is not ILocalizable || IsSysRoot(rootContent))
-            throw new InvalidOperationException("Language versions can only be created for localizable content.");
+        if (rootContent is not ILocalizable
+            || IsCommerceCatalogContent(rootContent)
+            || IsSysRoot(rootContent))
+        {
+            throw new InvalidOperationException(
+                "Language versions can only be created for localizable non-catalog content.");
+        }
 
         var masterCulture = GetMasterCulture(rootContent);
 
@@ -122,7 +129,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             return Task.FromResult(result);
         }
 
-        if (IsCommerceCatalogContent(rootContent) && !request.IncludeLinkedCatalogContents)
+        if (IsCommerceCatalogContent(rootContent))
         {
             var contentTypeName = _contentTypeRepository.Load(rootContent.ContentTypeID)?.Name ?? rootContent.GetType().Name;
             foreach (var targetCulture in targetCultures)
@@ -139,7 +146,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             }
 
             _logger.LogInformation(
-                "Commerce catalog content {ContentLink} was skipped for all target languages because linked catalog contents were not enabled",
+                "Commerce catalog content {ContentLink} was skipped for all target languages because language versions are managed by Commerce",
                 rootContent.ContentLink);
             return Task.FromResult(result);
         }
@@ -166,7 +173,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                 translationItems,
                 request.IncludeLinkedContents,
                 request.IncludeChildPages,
-                request.IncludeLinkedCatalogContents,
                 request.UseAiTranslation,
                 request.Tone,
                 project?.ID);
@@ -191,7 +197,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         List<TranslationWorkItem> translationItems,
         bool includeLinkedContents,
         bool includeChildPages,
-        bool includeLinkedCatalogContents,
         bool useAiTranslation,
         TranslationTone tone,
         int? projectId)
@@ -225,7 +230,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         var contentType = _contentTypeRepository.Load(content.ContentTypeID);
         var contentTypeName = contentType?.Name ?? content.GetType().Name;
 
-        if (IsCommerceCatalogContent(content) && !includeLinkedCatalogContents)
+        if (IsCommerceCatalogContent(content))
         {
             result.Items.Add(new LanguageVersionItemResult
             {
@@ -244,7 +249,8 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         }
 
         // Check if language branch already exists
-        var existingBranches = _contentRepository.GetLanguageBranches<IContent>(content.ContentLink);
+        var languageBranchContentLink = content.ContentLink;
+        var existingBranches = _contentRepository.GetLanguageBranches<IContent>(languageBranchContentLink);
         var branchExists = existingBranches.Any(b =>
         {
             var culture = GetContentCulture(b);
@@ -268,13 +274,10 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             try
             {
                 // Create draft language branch (CheckedOut status, not published)
-                var createdBranch = _contentRepository.CreateLanguageBranch<IContent>(
-                    content.ContentLink,
+                var newBranch = _contentRepository.CreateLanguageBranch<IContent>(
+                    languageBranchContentLink,
                     targetCulture);
-                var newBranch = CreateWritableContentClone(createdBranch);
 
-                // Copy the master values before the initial draft save. Translation jobs run later
-                // and obtain a separate writable clone before updating individual properties.
                 if (string.IsNullOrEmpty(newBranch.Name) && !string.IsNullOrEmpty(content.Name))
                     newBranch.Name = content.Name;
                 var nodeTranslationItems = new List<TranslationWorkItem>();
@@ -322,13 +325,13 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             }
         }
 
-        if (includeLinkedContents || includeLinkedCatalogContents)
+        if (includeLinkedContents)
         {
             // Recursively traverse ContentAreas to find linked child and shared content.
-            TraverseContentAreas(content, targetCulture, visitedGuids, result, translationItems, includeLinkedContents, includeChildPages, includeLinkedCatalogContents, useAiTranslation, tone, projectId);
+            TraverseContentAreas(content, targetCulture, visitedGuids, result, translationItems, includeLinkedContents, includeChildPages, useAiTranslation, tone, projectId);
         }
         if (includeChildPages)
-            TraverseChildPages(content, targetCulture, visitedGuids, result, translationItems, includeLinkedContents, includeChildPages, includeLinkedCatalogContents, useAiTranslation, tone, projectId);
+            TraverseChildPages(content, targetCulture, visitedGuids, result, translationItems, includeLinkedContents, includeChildPages, useAiTranslation, tone, projectId);
     }
 
     private void CopyLanguageSpecificProperties(
@@ -704,7 +707,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         }
 
         var isReadOnlyProperty = type.GetProperty("IsReadOnly");
-        var createWritableCloneMethod = type.GetMethod("CreateWritableClone", Type.EmptyTypes);
+        var createWritableCloneMethod = WritableCloneMethodResolver.Resolve(type, typeof(object));
 
         if (createWritableCloneMethod != null
             && (value is PropertyData or BlockData
@@ -723,7 +726,7 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
             return item;
 
         var isReadOnlyProperty = type.GetProperty("IsReadOnly");
-        var createWritableCloneMethod = type.GetMethod("CreateWritableClone", Type.EmptyTypes);
+        var createWritableCloneMethod = WritableCloneMethodResolver.Resolve(type, typeof(object));
         if (createWritableCloneMethod != null
             && (item is PropertyData or BlockData
                 || isReadOnlyProperty?.GetValue(item) is true))
@@ -771,14 +774,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         && type.Namespace?.StartsWith("System", StringComparison.Ordinal) != true
         && type.Namespace?.StartsWith("EPiServer", StringComparison.Ordinal) != true;
 
-    private static IContent CreateWritableContentClone(IContent content)
-    {
-        var method = content.GetType().GetMethod("CreateWritableClone", Type.EmptyTypes)
-            ?? throw new InvalidOperationException($"Content type '{content.GetType().FullName}' does not support writable cloning.");
-        return method.Invoke(content, null) as IContent
-            ?? throw new InvalidOperationException($"Content type '{content.GetType().FullName}' returned no writable clone.");
-    }
-
     // Clones must always come from the master language's PUBLISHED version, never from a
     // pending common draft, so translators start from approved content. Falls back to the
     // latest master-language draft only when nothing has been published yet.
@@ -817,7 +812,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         List<TranslationWorkItem> translationItems,
         bool includeLinkedContents,
         bool includeChildPages,
-        bool includeLinkedCatalogContents,
         bool useAiTranslation,
         TranslationTone tone,
         int? projectId)
@@ -863,9 +857,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
 
                     if (childContent != null)
                     {
-                        if (!includeLinkedContents && !IsCommerceCatalogContent(childContent))
-                            continue;
-
                         ProcessNode(
                             childContent,
                             targetCulture,
@@ -874,7 +865,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                             translationItems,
                             includeLinkedContents,
                             includeChildPages,
-                            includeLinkedCatalogContents,
                             useAiTranslation,
                             tone,
                             projectId);
@@ -896,7 +886,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
         List<TranslationWorkItem> translationItems,
         bool includeLinkedContents,
         bool includeChildPages,
-        bool includeLinkedCatalogContents,
         bool useAiTranslation,
         TranslationTone tone,
         int? projectId)
@@ -917,7 +906,6 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                     translationItems,
                     includeLinkedContents,
                     includeChildPages,
-                    includeLinkedCatalogContents,
                     useAiTranslation,
                     tone,
                     projectId);
@@ -1038,6 +1026,14 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
 
     private static bool IsCommerceCatalogContent(IContent content)
     {
+        if (string.Equals(
+                content.ContentLink?.ProviderName,
+                "CatalogContent",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         for (var type = content.GetType(); type != null; type = type.BaseType)
         {
             if (string.Equals(type.FullName, CommerceCatalogContentBaseTypeName, StringComparison.Ordinal))
