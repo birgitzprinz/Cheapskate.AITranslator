@@ -107,7 +107,6 @@ public class LanguageVersionCreatorController : ControllerBase
             AllLanguages = request.AllLanguages,
             IncludeLinkedContents = request.IncludeLinkedContents,
             IncludeChildPages = request.IncludeChildPages,
-            IncludeLinkedCatalogContents = request.IncludeLinkedCatalogContents,
             UseAiTranslation = request.UseAiTranslation,
             Tone = request.Tone,
             ProjectId = request.ProjectId,
@@ -148,7 +147,6 @@ public class LanguageVersionCreationApiRequest
     public bool AllLanguages { get; set; }
     public bool IncludeLinkedContents { get; set; }
     public bool IncludeChildPages { get; set; }
-    public bool IncludeLinkedCatalogContents { get; set; }
     public bool UseAiTranslation { get; set; }
     public int? ProjectId { get; set; }
     public bool CreateNewProject { get; set; }

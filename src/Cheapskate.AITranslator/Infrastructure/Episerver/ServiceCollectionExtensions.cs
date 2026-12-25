@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Antiforgery;
 using EPiServer.Shell.Modules;
 using Hangfire;
 using Microsoft.Extensions.Configuration;
@@ -18,6 +19,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILanguageVersionCreationService, LanguageVersionCreationService>();
         services.AddSingleton<AiTranslationApiKeyProtector>();
         services.AddSingleton<IAiTranslationSettingsService, AiTranslationSettingsService>();
+        services.AddSingleton<IAiAssistantService, AiAssistantService>();
         services.AddSingleton<IAiTranslationProvider, GeminiTranslationProviderClient>();
         services.AddSingleton<IAiTranslationProvider, AzureTranslationProviderClient>();
         services.AddSingleton<IAiTranslationProvider, DeepLTranslationProviderClient>();
@@ -43,6 +45,10 @@ public static class ServiceCollectionExtensions
         });
         services.AddHangfireServer();
         services.AddHttpClient();
+        services.Configure<AntiforgeryOptions>(options =>
+        {
+            options.HeaderName ??= "RequestVerificationToken";
+        });
         return services;
     }
 }

@@ -6,7 +6,7 @@
     <authors>Linh Doan</authors>
     <description>Optimizely CMS 13 add-on for creating draft language versions and optionally translating language-specific text properties through Google Gemini, Groq, Azure Translator, DeepL, or a custom provider.</description>
     <summary>Optimizely CMS language-version cloning with optional background AI translation.</summary>
-    <releaseNotes>Version 2.1.1 adds nested IList/List, local BlockData, PropertyData, and POCO translation with reliable collection persistence without requiring CultureSpecific on local container or POCO properties; skips non-culture-specific root ContentArea properties on language drafts; inspects writable clones; recovers from API-key decryption failures; and documents property selection and traversal. It retains CMS 13 ExperienceData and inline-block translation support. Configure the encryption key and re-enter provider information and API keys after upgrading from plaintext settings.</releaseNotes>
+    <releaseNotes>Version 2.2.0 ports the Writing Assistant to CMS 13 with independent administrator enablement, chat-completion provider support, native Dojo wrappers for text, textarea, and TinyMCE editors, protected requests, and preview-before-apply. Rich-text processing preserves source structure, images, links, safe attributes, dimensions, data attributes, and supported inline styles; it permits http, https, mailto, and tel links while excluding active or unsafe markup. Shared non-culture-specific ContentArea values remain unchanged on language branches while linked content is traversed. Commerce catalog content is excluded from language-version creation and linked-content traversal, and writable cloning supports inherited and proxy-backed types. Documentation includes administrator/editor guides and Dojo integration details.</releaseNotes>
     <projectUrl>https://github.com/birgitzprinz/Cheapskate.AITranslator</projectUrl>
     <repository type="git" url="https://github.com/birgitzprinz/Cheapskate.AITranslator.git" />
     <tags>Optimizely CMS EPiServer CMS 13 localization translation AI language versions content editor</tags>
@@ -32,6 +32,7 @@
     <file src="bin\$configuration$\net10.0\Cheapskate.AITranslator.pdb" target="lib\net10.0" />
     <file src="bin\$configuration$\net10.0\Cheapskate.AITranslator.zip" target="contentFiles\any\any\modules\_protected\Cheapskate.AITranslator" />
     <file src="..\..\nuget\README.md" target="README.md" />
+    <file src="..\..\docs\writing-assistant.md" target="docs\writing-assistant.md" />
     <file src="..\..\LICENSE" target="LICENSE" />
     <file src="..\..\assets\skate-icon.png" target="skate-icon.png" />
     <file src="..\..\assets\skate-icon.png" target="assets\skate-icon.png" />

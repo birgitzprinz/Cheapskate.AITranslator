@@ -18,7 +18,6 @@ public class LanguageVersionCreationRequest
     public bool AllLanguages { get; set; }
     public bool IncludeLinkedContents { get; set; }
     public bool IncludeChildPages { get; set; }
-    public bool IncludeLinkedCatalogContents { get; set; }
     public bool UseAiTranslation { get; set; }
     public TranslationTone Tone { get; set; }
     public int? ProjectId { get; set; }

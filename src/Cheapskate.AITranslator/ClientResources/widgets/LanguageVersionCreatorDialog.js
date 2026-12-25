@@ -222,20 +222,6 @@ define([
                 innerHTML: i18n.includeLinkedContents
             }, linkedContentsOption);
 
-            var linkedCatalogContentsOption = domConstruct.create("label", {
-                title: i18n.includeLinkedCatalogContentsTooltip,
-                style: "display: block; margin-top: 8px; cursor: pointer;"
-            }, form);
-            this._linkedCatalogContentsCheckbox = domConstruct.create("input", {
-                type: "checkbox",
-                checked: false,
-                title: i18n.includeLinkedCatalogContentsTooltip,
-                style: "margin-right: 6px;"
-            }, linkedCatalogContentsOption);
-            domConstruct.create("span", {
-                innerHTML: i18n.includeLinkedCatalogContents
-            }, linkedCatalogContentsOption);
-
             var childPagesOption = domConstruct.create("label", {
                 title: i18n.includeChildPagesTooltip,
                 style: "display: block; margin-top: 8px; cursor: pointer;"
@@ -394,7 +380,6 @@ define([
                 targetLanguages: targetLanguages,
                 includeLinkedContents: !!this._linkedContentsCheckbox.checked,
                 includeChildPages: !!this._childPagesCheckbox.checked,
-                includeLinkedCatalogContents: !!this._linkedCatalogContentsCheckbox.checked,
                 useAiTranslation: !!(this._aiCheckbox && this._aiCheckbox.checked),
                 tone: this._toneSelect ? this._toneSelect.value : "Neutral",
                 projectId: !(this._createProjectCheckbox && this._createProjectCheckbox.checked)

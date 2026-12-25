@@ -8,6 +8,12 @@ public interface IAiTranslationClient
         IReadOnlyList<TranslationWorkItem> batch,
         AiTranslationRuntimeSettings settings,
         CancellationToken cancellationToken = default);
+
+    Task<string> GenerateAsync(
+        string systemPrompt,
+        string sourceText,
+        AiTranslationRuntimeSettings settings,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class AiTranslationClient : IAiTranslationClient
@@ -34,6 +40,24 @@ public sealed class AiTranslationClient : IAiTranslationClient
             throw new InvalidOperationException($"Provider settings for '{settings.ProviderId}' are missing.");
 
         return provider.TranslateAsync(batch, settings.ProviderSettings, cancellationToken);
+    }
+
+    public Task<string> GenerateAsync(
+        string systemPrompt,
+        string sourceText,
+        AiTranslationRuntimeSettings settings,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_providers.TryGetValue(settings.ProviderId, out var provider))
+            throw new InvalidOperationException($"No translation provider is registered for '{settings.ProviderId}'.");
+
+        if (provider is not IChatCompletionAiProvider chatProvider
+            || settings.ProviderSettings is not ChatCompletionProviderSettings chatSettings)
+        {
+            throw new InvalidOperationException($"Provider '{settings.ProviderId}' does not support chat completion.");
+        }
+
+        return chatProvider.GenerateAsync(systemPrompt, sourceText, chatSettings, cancellationToken);
     }
 
 }

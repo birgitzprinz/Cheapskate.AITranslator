@@ -11,6 +11,16 @@ public interface IAiTranslationSettingsService
     void DeleteProviderConfiguration(string providerId);
 }
 
+public interface IAiAssistantService
+{
+    bool IsAvailable { get; }
+
+    Task<string> GenerateAsync(
+        AiAssistantRequest request,
+        string targetLanguage,
+        CancellationToken cancellationToken);
+}
+
 public interface ITranslationJobQueue
 {
     string Enqueue(

@@ -7,7 +7,9 @@ using Microsoft.Extensions.Logging;
 
 namespace Cheapskate.AITranslator.Services;
 
-public abstract class ChatCompletionTranslationProviderClient<TSettings> : AiTranslationProviderBase<TSettings>
+public abstract class ChatCompletionTranslationProviderClient<TSettings> :
+    AiTranslationProviderBase<TSettings>,
+    IChatCompletionAiProvider
     where TSettings : ChatCompletionProviderSettings
 {
     private readonly IHttpClientFactory _httpClientFactory;
@@ -17,6 +19,72 @@ public abstract class ChatCompletionTranslationProviderClient<TSettings> : AiTra
     {
         _httpClientFactory = httpClientFactory;
         _logger = logger;
+    }
+
+    public async Task<string> GenerateAsync(
+        string systemPrompt,
+        string sourceText,
+        ChatCompletionProviderSettings settings,
+        CancellationToken cancellationToken = default)
+    {
+        if (settings is not TSettings typedSettings)
+            throw new InvalidOperationException($"Provider '{Id}' received incompatible chat-completion settings.");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, typedSettings.Endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", typedSettings.ApiKey);
+        var requestPayload = new Dictionary<string, object?>
+        {
+            ["model"] = typedSettings.Model,
+            ["messages"] = new[]
+            {
+                new { role = "system", content = systemPrompt },
+                new { role = "user", content = sourceText }
+            },
+            ["temperature"] = 0.3,
+            ["max_tokens"] = typedSettings.MaxOutputTokens
+        };
+        if (UsesGroqGptOssReasoningControls(typedSettings.Model))
+        {
+            requestPayload["reasoning_effort"] = "low";
+            requestPayload["include_reasoning"] = false;
+        }
+        else if (UsesGeminiThinkingControls(typedSettings.Model))
+        {
+            requestPayload["reasoning_effort"] = "minimal";
+        }
+
+        request.Content = new StringContent(JsonSerializer.Serialize(requestPayload), Encoding.UTF8, "application/json");
+        using var response = await _httpClientFactory.CreateClient().SendAsync(request, cancellationToken);
+        var responseContent = await AiTranslationHttpResponse.ReadAndValidateAsync(
+            response,
+            Id,
+            typedSettings.Endpoint,
+            _logger,
+            cancellationToken,
+            logResponseContent: false);
+        using var document = JsonDocument.Parse(responseContent);
+        if (!document.RootElement.TryGetProperty("choices", out var choices)
+            || choices.ValueKind != JsonValueKind.Array
+            || choices.GetArrayLength() == 0)
+        {
+            throw new InvalidOperationException($"AI assistant provider '{Id}' returned no completion choices.");
+        }
+
+        var message = choices[0].TryGetProperty("message", out var messageElement)
+            ? messageElement
+            : default;
+        if (message.ValueKind != JsonValueKind.Object
+            || !message.TryGetProperty("content", out var contentElement)
+            || contentElement.ValueKind != JsonValueKind.String)
+        {
+            throw new InvalidOperationException($"AI assistant provider '{Id}' returned an invalid completion.");
+        }
+
+        var content = contentElement.GetString();
+        if (string.IsNullOrWhiteSpace(content))
+            throw new InvalidOperationException($"AI assistant provider '{Id}' returned an empty result.");
+
+        return content.Trim();
     }
 
     public override async Task<IReadOnlyDictionary<string, string>> TranslateAsync(
@@ -433,18 +501,29 @@ internal static class AiTranslationHttpResponse
         string providerId,
         string endpoint,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool logResponseContent = true)
     {
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            logger.LogError(
-                "AI translation request failed. Provider: {Provider}; StatusCode: {StatusCode}; Reason: {ReasonPhrase}; Endpoint: {Endpoint}; Response: {ResponseContent}",
-                providerId,
-                (int)response.StatusCode,
-                response.ReasonPhrase,
-                endpoint,
-                content);
+            if (logResponseContent)
+            {
+                logger.LogError(
+                    "AI translation request failed. Provider: {Provider}; StatusCode: {StatusCode}; Reason: {ReasonPhrase}; Endpoint: {Endpoint}; Response: {ResponseContent}",
+                    providerId,
+                    (int)response.StatusCode,
+                    response.ReasonPhrase,
+                    endpoint,
+                    content);
+            }
+            else
+            {
+                logger.LogError(
+                    "AI assistant provider request failed. Provider: {Provider}; StatusCode: {StatusCode}",
+                    providerId,
+                    (int)response.StatusCode);
+            }
 
             if (IsQuotaExceeded(response.StatusCode, content))
                 throw new AiTranslationQuotaExceededException(providerId, response.StatusCode, content);

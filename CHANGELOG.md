@@ -1,5 +1,14 @@
 # Release notes
 
+## 2.2.0
+
+- Port the optional Writing Assistant to CMS 13 with independent administrator enablement, chat-completion provider support, protected requests, and preview-before-apply for supported string, textarea, and TinyMCE editors.
+- Wrap Optimizely's native Dojo text, textarea, and TinyMCE editors while preserving validation, value/change behavior, and per-field toolbar configuration.
+- Preserve rich-text structure and images; protect link destinations and source attributes, including image dimensions and `data-*` values. Support a safe set of rich-text elements, attributes, inline styles, and `http`, `https`, `mailto`, and `tel` links while excluding active or unsafe markup.
+- Leave shared non-culture-specific `ContentArea` properties unchanged on language branches while continuing to traverse linked content.
+- Exclude Commerce catalog content from language-version creation and linked-content traversal; disable the command for catalog content.
+- Support writable cloning for inherited and proxy-backed content, and document administrator setup, editor workflows, and Dojo integration.
+
 ## 2.1.1
 
 - Translate nested `IList<>`/`List<>`, `PropertyData`, local `BlockData`, and POCO values without requiring `[CultureSpecific]` on local container or POCO properties; inspect writable clones, apply indexed results, and mark enclosing CMS properties modified.

@@ -19,7 +19,7 @@ This package is compatible with CMS versions `>= 13.0.0` and `< 14.0.0`. For the
 Install the package into the Optimizely CMS web project:
 
 ```powershell
-dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 2.1.0
+dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 2.2.0
 dotnet restore .\YourCmsProject.csproj
 dotnet build .\YourCmsProject.csproj
 ```
@@ -97,13 +97,30 @@ Provider API keys are encrypted in the CMS settings store and are not written to
 2. Select the skate icon command **Create Language Versions**.
 3. Choose all missing languages or one specific language.
 4. Optionally select an existing CMS project or create a new project for the generated drafts.
-5. Check **Include linked contents** to create and translate content referenced from ContentArea properties.
-6. Check **Translate linked catalog contents** to opt in to Commerce catalog content; it is skipped, including draft creation, by default.
-7. Check **Include child pages recursively** to process all descendant pages.
-8. Check **Use AI translation after creating drafts** when AI translation is configured.
-9. Optionally choose a translation tone and create the drafts.
+5. Check **Include linked contents** to create and translate non-catalog content referenced from ContentArea properties.
+6. Check **Include child pages recursively** to process all descendant pages. Commerce catalog content is always skipped.
+7. Check **Use AI translation after creating drafts** when AI translation is configured.
+8. Optionally choose a translation tone and create the drafts.
 
-Language creation always creates draft versions and never publishes content. Selected linked content and child pages are processed once per language. Commerce content inheriting from `CatalogContentBase` is excluded unless **Translate linked catalog contents** is checked. AI translation runs in persistent Hangfire jobs after draft creation and the dialog reports translation progress. Job payloads and completed translation batches are checkpointed in the CMS Dynamic Data Store so retries can resume without repeating completed API calls.
+Language creation always creates draft versions and never publishes content. Selected linked content and child pages are processed once per language. Commerce catalog content is always excluded because Commerce manages its language versions. AI translation runs in persistent Hangfire jobs after draft creation and the dialog reports translation progress. Job payloads and completed translation batches are checkpointed in the CMS Dynamic Data Store so retries can resume without repeating completed API calls.
+
+## Writing Assistant
+
+### Administrator setup
+
+1. Open **Settings > AI Translator** as a CMS administrator.
+2. Add and select a configured chat-completion provider: Gemini, GroqCloud, or a custom OpenAI-compatible provider. Azure Translator and DeepL are not chat-completion providers.
+3. Check **Enable Writing Assistant** and save. It is independent of **Enable AI translation**, so background translation can remain disabled.
+
+### Editor guide
+
+1. Open an editable content branch and focus a supported single-line text field, textarea, or `XhtmlString` TinyMCE field.
+2. Select the Writing Assistant button and choose **Ask**, **Translate**, **Summarize**, **Elaborate**, **Shorten**, **Refine**, **Check spelling & grammar**, or **Change tone**.
+3. For **Ask**, enter a prompt. For **Change tone**, select a tone. Translation uses the edited branch's language.
+4. Review the generated result and choose **Use result** to apply it or **Cancel** to leave the field unchanged.
+5. Save the content or let normal CMS auto-save persist the change.
+
+The Writing Assistant previews results and does not save or publish content itself. The package includes a detailed guide at `docs/writing-assistant.md`.
 
 This project uses AI-assisted development alongside human review, testing, and maintenance.
 

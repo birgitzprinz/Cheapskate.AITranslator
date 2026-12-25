@@ -10,6 +10,14 @@ This README is the developer and maintainer documentation for the repository. Th
 
 ## Release notes
 
+### 2.2.0
+
+- Ports the optional Writing Assistant to CMS 13 with independent administrator enablement, chat-completion provider support, protected requests, and preview-before-apply for supported text, textarea, and TinyMCE editors.
+- Wraps native Optimizely Dojo editor widgets while preserving validation, value/change behavior, and per-field TinyMCE toolbar configuration.
+- Preserves rich-text structure, images, links, safe source attributes, and supported inline styles; rejects altered protected markup and supports `http`, `https`, `mailto`, and `tel` links.
+- Leaves shared non-culture-specific `ContentArea` properties unchanged while continuing to traverse linked content.
+- Excludes Commerce catalog content from language-version creation and linked-content traversal; supports writable cloning for inherited and proxy-backed content.
+
 ### 2.1.1
 
 - Adds nested `IList<>`/`List<>`, local `BlockData`, `PropertyData`, and POCO translation with reliable collection persistence.
@@ -40,8 +48,10 @@ The `main` branch and 2.x package line target CMS 13 and .NET 10. The `CMS-12-ba
 
 - Creates draft language branches without publishing content.
 - Supports all missing languages or one selected target language.
-- Optionally follows linked content in `ContentArea` properties and creates/translates those branches.
+- Optionally follows linked non-catalog content in `ContentArea` properties and creates/translates those branches.
 - Optionally processes all descendant pages recursively.
+- Provides an optional Writing Assistant for supported text, textarea, and rich-text editors; generated content is reviewed before applying and does not save or publish content.
+- Always skips Commerce catalog content because Commerce manages its language versions.
 - Adds generated drafts to an existing CMS project or creates a new project for the batch.
 - Avoids duplicate processing and protects recursive content graphs with visited-content tracking.
 - Copies language-specific properties and preserves inherited properties.
@@ -84,9 +94,39 @@ flowchart TD
 - `Services/AiTranslationJobStore.cs`: persists job payloads, translated results, and progress in Optimizely Dynamic Data Store.
 - `Services/TranslationProviderClients.cs`: provider-specific HTTP clients and the shared OpenAI-compatible chat-completions implementation.
 - `Controllers/AiTranslationSettingsController.cs`: administrator settings page and provider-default handling.
+- `Controllers/AiAssistantController.cs` and `Services/AiAssistantService.cs`: protected interactive editor requests and chat-completion generation.
+- `ClientResources/AiAssistantEditorMixin.js` and `AiAssistantTinyMceEditor.js`: native CMS editor wrappers that preserve field behavior and TinyMCE toolbar configuration.
 - `ClientResources/commands/CreateLanguageVersionsCommand.js`: editor command and i18n-backed tooltip.
 - `ClientResources/widgets/LanguageVersionCreatorDialog.js`: language selection, recursive content options, project targeting, AI option, tone selection, and job progress.
 - `Create-ModuleZip.ps1`: stages `module.config` and client resources into the versioned protected module ZIP.
+
+## Writing Assistant: Dojo integration
+
+The Writing Assistant decorates the CMS editor widgets selected by Optimizely
+metadata. It does not replace the content model or save content itself.
+
+| CMS field/editor | Descriptor | Wrapped client widget |
+| --- | --- | --- |
+| `string` with the default single-line editor | `AiAssistantStringEditorDescriptor` overrides the default string descriptor | Dijit's `ValidationTextBox` |
+| `string` with `UIHint.Textarea` | `AiAssistantTextareaEditorDescriptor` extends the CMS textarea descriptor | Optimizely's `epi/shell/widget/ValidationTextarea` |
+| `XhtmlString` | `AiAssistantXhtmlStringEditorDescriptor` extends the base descriptor | Optimizely's `epi-addon-tinymce/Editor` |
+
+`LanguageVersionCreatorInitializer` loads and starts `AiAssistantInitializer`
+when the protected client module starts. The text and textarea wrappers combine
+their native widget with Optimizely's `_ContentContextMixin` and the shared
+`AiAssistantEditorMixin`; the mixin adds the assistant button and adapts the
+native value, validation, focus, and change APIs. The TinyMCE wrapper derives
+from the CMS editor widget, waits for TinyMCE initialization, and places its
+control inside `.tox-edit-area`. It does not register a toolbar plugin or
+modify toolbar configuration, so field-specific and customized toolbars remain
+intact.
+
+The shared client gets the content link from CMS edit context, checks assistant
+availability, and requests an anti-forgery token and server-resolved content
+language. Generation is an authenticated, anti-forgery-protected HTTP request.
+The controller verifies edit access and resolves the branch language on the
+server. Responses are previewed and sanitized for rich text; applying a result
+uses the native editor APIs and does not directly save or publish content.
 
 ## Function call chains
 
@@ -301,7 +341,7 @@ flowchart TD
 Install the package into the Optimizely CMS 13 web project:
 
 ```powershell
-dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 2.1.1
+dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 2.2.0
 dotnet restore .\YourCmsProject.csproj
 dotnet build .\YourCmsProject.csproj
 ```
@@ -314,12 +354,35 @@ Restart the CMS application after installation. The package registers the protec
 4. Choose all missing languages or one specific language.
 5. Optionally add the generated drafts to an existing CMS project or create a project for this batch.
 6. Check **Include linked contents** to create and translate content referenced from `ContentArea` properties.
-7. Check **Translate linked catalog contents** to opt in to Commerce catalog content; it is skipped, including draft creation, by default.
-8. Check **Include child pages recursively** to process all descendant pages.
-9. Check **Use AI translation after creating drafts** when AI translation is configured.
-10. Optionally choose a translation tone and create the drafts.
+7. Check **Include child pages recursively** to process all descendant pages. Commerce catalog content is always skipped.
+8. Check **Use AI translation after creating drafts** when AI translation is configured.
+9. Optionally choose a translation tone and create the drafts.
 
-Language creation always creates draft versions and never publishes content. Linked content and child pages are processed once per language when selected. Commerce content inheriting from `CatalogContentBase` is excluded unless **Translate linked catalog contents** is checked. Drafts are linked to the selected project, and translated properties remain in that project. AI translation runs in persistent Hangfire jobs after draft creation; the dialog polls the job status and updates a progress bar as translation work finishes.
+Language creation always creates draft versions and never publishes content. Linked content and child pages are processed once per language when selected. Commerce catalog content is always excluded because Commerce manages its language versions. Drafts are linked to the selected project, and translated properties remain in that project. AI translation runs in persistent Hangfire jobs after draft creation; the dialog polls the job status and updates a progress bar as translation work finishes.
+
+### Writing Assistant
+
+#### Administrator setup
+
+1. Open **Settings > AI Translator** as a CMS administrator.
+2. Add and select a configured chat-completion provider: Gemini, GroqCloud, or a custom OpenAI-compatible provider. Azure Translator and DeepL do not support interactive chat completions.
+3. Check **Enable Writing Assistant** and save. This setting is independent of **Enable AI translation**; background translation can remain disabled.
+
+The assistant option is available only for a configured chat-completion provider. The server checks the current saved setting and provider capability for every request.
+
+#### Editor guide
+
+1. Open an editable content branch and focus a supported single-line text field, textarea, or `XhtmlString` TinyMCE field.
+2. Open **Writing Assistant** from the field's assistant button.
+3. Choose an action:
+   - **Ask** opens a prompt box; enter an instruction and send it with the current field value.
+   - **Translate** translates into the current content branch's language; no target-language picker is shown.
+   - **Summarize**, **Elaborate**, **Shorten**, **Refine**, and **Check spelling & grammar** generate a result from the current value.
+   - **Change tone** lets you choose Neutral, Humorous, Sarcastic, Formal, Academic, Casual, or Business before generating.
+4. Review the result. Choose **Use result** to replace the field value or **Cancel** to leave it unchanged.
+5. Save the content or let the site's normal auto-save workflow persist the changed value.
+
+Generation does not save, publish, or modify other fields. If the field changes while the request is running, the assistant warns before replacing the newer value. Rich-text responses are sanitized and applied through TinyMCE's undo and change APIs. See the [Writing Assistant guide](docs/writing-assistant.md) for complete implementation details.
 
 The NuGet package contains the shorter end-user guide from [nuget/README.md](nuget/README.md).
 

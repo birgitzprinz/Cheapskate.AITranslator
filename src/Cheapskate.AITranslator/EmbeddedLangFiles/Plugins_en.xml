@@ -7,8 +7,11 @@
         <settingsTitle>AI Translator settings</settingsTitle>
         <description>Create draft language versions and optionally translate their language-specific text properties with an AI or translation provider.</description>
         <enable>Enable AI translation</enable>
+        <enableHelp>When enabled, the selected provider can create draft translations for language versions. Turn this off to prevent new translation jobs from being submitted.</enableHelp>
         <translationService>Translation service</translationService>
         <activeTranslationProvider>Provider used for translation</activeTranslationProvider>
+        <enableAiAssistant>Enable Writing Assistant</enableAiAssistant>
+        <enableAiAssistantHelp>Add the Writing Assistant to supported text editors so authors can generate or revise content. A configured chat-completion provider must be selected.</enableAiAssistantHelp>
         <noProvider>None</noProvider>
         <providerConfigurations>AI provider configurations</providerConfigurations>
         <providerColumn>Provider</providerColumn>

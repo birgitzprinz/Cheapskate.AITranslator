@@ -22,6 +22,15 @@ public interface IAiTranslationProvider
         CancellationToken cancellationToken = default);
 }
 
+public interface IChatCompletionAiProvider : IAiTranslationProvider
+{
+    Task<string> GenerateAsync(
+        string systemPrompt,
+        string sourceText,
+        ChatCompletionProviderSettings settings,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IAiTranslationProvider<TSettings> : IAiTranslationProvider
     where TSettings : AiTranslationProviderSettings
 {
