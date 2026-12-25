@@ -6,7 +6,7 @@
     <authors>Linh Doan</authors>
     <description>Optimizely CMS 12 add-on for creating draft language versions, background AI translation, and an interactive Writing Assistant for text and rich-text editors.</description>
     <summary>Optimizely CMS language versions, background translation, and Writing Assistant.</summary>
-    <releaseNotes>Version 1.2.0 adds configurable translation providers, project-aware recursive draft creation, persistent background translation jobs, and the optional Writing Assistant for text, textarea, and TinyMCE editors.</releaseNotes>
+    <releaseNotes>Version 1.2.0 adds the optional Writing Assistant for CMS text, textarea, and TinyMCE editors, with preview-before-apply and protected interactive requests. It wraps native CMS widgets to preserve editor behavior and TinyMCE toolbar settings, excludes Commerce catalog content from language-version commands, and improves clone handling for proxy-backed content.</releaseNotes>
     <projectUrl>https://github.com/birgitzprinz/Cheapskate.AITranslator</projectUrl>
     <repository type="git" url="https://github.com/birgitzprinz/Cheapskate.AITranslator.git" />
     <tags>Optimizely CMS EPiServer CMS 12 localization translation AI language versions content editor writing assistant</tags>
