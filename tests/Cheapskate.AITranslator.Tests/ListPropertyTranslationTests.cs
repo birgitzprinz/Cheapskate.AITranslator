@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using EPiServer.Core;
 using EPiServer.DataAnnotations;
+using EPiServer.SpecializedProperties;
 using Cheapskate.AITranslator.Models;
 using Cheapskate.AITranslator.Services;
 using Xunit;
@@ -11,6 +12,28 @@ namespace Cheapskate.AITranslator.Tests;
 
 public sealed class ListPropertyTranslationTests
 {
+    [Fact]
+    public void LeaveNonCultureSpecificPropertyUnchanged_PreservesSharedContentAreaValueAndModificationState()
+    {
+        var area = new ContentArea();
+        var property = new PropertyContentArea
+        {
+            Name = "MainContentArea",
+            Value = area,
+            IsLanguageSpecific = false,
+            IsModified = true
+        };
+        var method = typeof(LanguageVersionCreationService).GetMethod(
+            "LeaveNonCultureSpecificPropertyUnchanged",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        var skipped = (bool)method.Invoke(null, new object[] { property })!;
+
+        Assert.True(skipped);
+        Assert.Same(area, property.Value);
+        Assert.False(property.IsModified);
+    }
+
     [Fact]
     public void CollectNestedTranslations_QueuesNestedPocoTextWithoutCultureSpecificAttribute()
     {

@@ -468,11 +468,9 @@ define([
                 use.focus();
             } catch (requestError) {
                 if (requestError.name !== "AbortError") {
-                    error.textContent = requestError.code === "rich-text-structure"
-                        ? strings.richTextStructureError
-                        : requestError instanceof TypeError
-                            ? strings.networkError
-                            : strings.genericError;
+                    error.textContent = requestError instanceof TypeError
+                        ? strings.networkError
+                        : strings.genericError;
                     error.hidden = false;
                     status.textContent = "";
                 }
@@ -584,20 +582,16 @@ define([
         };
     }
 
-    function createRichTextStructureError() {
-        var error = new Error("Rich-text markup placeholders were not preserved.");
-        error.code = "rich-text-structure";
-        return error;
-    }
-
     function sanitizeRichText(html, protection) {
         protection = protection || { images: [], links: Object.create(null), elements: [] };
         protection.images.forEach(function (image) {
-            var occurrences = html.split(image.token).length - 1;
-            if (occurrences !== 1) {
-                throw createRichTextStructureError();
+            var tokenIndex = html.indexOf(image.token);
+            if (tokenIndex !== -1) {
+                html = html.slice(0, tokenIndex)
+                    + image.markup
+                    + html.slice(tokenIndex + image.token.length);
             }
-            html = html.replace(image.token, image.markup);
+            html = html.split(image.token).join("");
         });
 
         var parsed = new DOMParser().parseFromString(html, "text/html");
@@ -786,33 +780,14 @@ define([
         }
 
         var anchors = Array.prototype.slice.call(parsed.body.querySelectorAll("a"));
-        var seenLinks = Object.create(null);
-        if (anchors.length !== Object.keys(protection.links).length) {
-            throw createRichTextStructureError();
-        }
         anchors.forEach(function (anchor) {
             var token = anchor.getAttribute("href");
-            var original = protection.links[token];
-            if (!original || seenLinks[token]) {
-                throw createRichTextStructureError();
-            }
-            seenLinks[token] = true;
-            anchor.setAttribute("data-cheapskate-link-token", token);
-        });
-        Object.keys(protection.links).forEach(function (token) {
-            if (!seenLinks[token]) {
-                throw createRichTextStructureError();
+            if (Object.prototype.hasOwnProperty.call(protection.links, token)) {
+                anchor.setAttribute("data-cheapskate-link-token", token);
             }
         });
-
-        if (parsed.body.querySelectorAll("img").length !== protection.images.length) {
-            throw createRichTextStructureError();
-        }
 
         var outputElements = Array.prototype.slice.call(parsed.body.querySelectorAll("*"));
-        if (outputElements.length !== protection.elements.length) {
-            throw createRichTextStructureError();
-        }
         var mutableTextAttributes = {
             alt: true,
             "aria-label": true,
@@ -822,8 +797,8 @@ define([
         outputElements.forEach(function (element, index) {
             var original = protection.elements[index];
             var tagName = element.tagName.toLowerCase();
-            if (tagName !== original.tagName) {
-                throw createRichTextStructureError();
+            if (!original || tagName !== original.tagName) {
+                return;
             }
 
             var generatedTextAttributes = Object.create(null);

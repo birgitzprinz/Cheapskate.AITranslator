@@ -44,11 +44,12 @@ network failures are reported without changing the field.
 For `XhtmlString`, the assistant edits text nodes while treating HTML tags and
 attributes as immutable. Images are represented by protected placeholders
 during generation and restored for the preview; link destinations are also
-protected and restored from the original field. If the response drops or
-changes this protected markup, it is rejected and the editor value is left
-unchanged. The preview sanitizer retains supported formatting and image
-elements and restores source attributes, including image dimensions and
-`data-*` values. Existing user-facing text attributes such as `title` and
+protected and restored from the original field when the corresponding markup
+remains. Responses are not rejected when the model changes or omits protected
+structure; the sanitized result is shown in the review dialog so the editor can
+decide whether to apply it. The preview sanitizer retains supported formatting
+and image elements and restores source attributes when the structure matches,
+including image dimensions and `data-*` values. Existing user-facing text attributes such as `title` and
 `alt` may be edited. Unsafe attributes are removed, and links allow only
 `http`, `https`, `mailto`, and `tel` protocols.
 

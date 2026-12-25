@@ -25,7 +25,6 @@ define({
         quotaError: "The AI provider quota or rate limit was reached. Ask your site administrator to review provider billing or limits.",
         unavailableError: "The AI assistant is unavailable. Ask your site administrator to check its settings.",
         genericError: "The AI request failed. Your field was not changed; try again later.",
-        richTextStructureError: "The AI response changed protected rich-text markup. Your field was not changed; try again.",
         staleValue: "This field changed while the response was being generated. Replace the latest value with this result?",
         networkError: "The AI service could not be reached. Your field was not changed; try again later."
     },

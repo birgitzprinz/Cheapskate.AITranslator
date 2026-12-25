@@ -20,7 +20,7 @@ This package is compatible with CMS versions `>= 12.0.0` and `< 13.0.0`. CMS 13 
 Install the package into the Optimizely CMS web project:
 
 ```powershell
-dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.2.0
+dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.2.1
 dotnet restore .\YourCmsProject.csproj
 dotnet build .\YourCmsProject.csproj
 ```
@@ -114,10 +114,11 @@ Actions:
 - **Change tone**: choose a tone and rewrite the field while preserving its meaning.
 
 For rich text, image markup, link destinations, and source attributes are
-protected during generation. The preview rejects responses that alter the
-protected structure, restores source attributes, and permits only existing
-user-facing text attributes to change. Unsafe markup is removed; supported
-links include `http`, `https`, `mailto`, and `tel`.
+protected during generation where possible. The preview sanitizes the result
+and restores source attributes when the structure matches, but does not reject
+responses when protected markup is changed or omitted. Review the preview
+before applying it. Unsafe markup is removed; supported links include `http`,
+`https`, `mailto`, and `tel`.
 
 See the [Writing Assistant technical guide](https://github.com/birgitzprinz/Cheapskate.AITranslator/blob/CMS-12-base/docs/writing-assistant.md)
 for details about the CMS editor wrappers and request flow.

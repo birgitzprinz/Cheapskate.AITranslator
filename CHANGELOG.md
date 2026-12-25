@@ -1,9 +1,10 @@
 # Release notes
 
-## Unreleased
+## 1.2.1
 
-- Preserve rich-text structure, images, links, source attributes, dimensions, and `data-*` values in Writing Assistant requests and previews. Permit only existing user-facing text attributes to change; support safe formatting, inline styles, and `http`, `https`, `mailto`, and `tel` links while excluding active or unsafe markup.
-- Exclude Commerce catalog content from language-version creation and linked-content traversal.
+- Protect rich-text structure, images, link destinations, and source attributes (including dimensions and `data-*` values) where possible. Sanitize and preview results even when protected markup is changed or omitted so editors can review before applying; only existing user-facing text attributes may change.
+- Retain the rich-text allowlists for safe elements, attributes, inline styles, and `http`, `https`, `mailto`, and `tel` links while removing unsafe markup.
+- Leave shared non-culture-specific `ContentArea` properties unchanged on language branches while continuing to traverse their linked content when selected.
 
 ## 1.2.0
 

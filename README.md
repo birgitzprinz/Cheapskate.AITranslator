@@ -20,7 +20,7 @@ CMS 13 is intentionally not supported by this branch because CMS 13 changed the 
 
 ## Release version
 
-The current stable release is **1.2.0**.
+The current stable release is **1.2.1**.
 
 ## Features
 
@@ -450,7 +450,7 @@ On the first use of version 1.1.0, previous provider configuration stores contai
 Install the package into the Optimizely CMS web project:
 
 ```powershell
-dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.2.0
+dotnet add .\YourCmsProject.csproj package Cheapskate.AITranslator --version 1.2.1
 dotnet restore .\YourCmsProject.csproj
 dotnet build .\YourCmsProject.csproj
 ```
