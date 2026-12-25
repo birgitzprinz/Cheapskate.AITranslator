@@ -53,7 +53,9 @@ public sealed class AiTranslationClient : IAiTranslationClient
 
         if (provider is not IChatCompletionAiProvider chatProvider
             || settings.ProviderSettings is not ChatCompletionProviderSettings chatSettings)
+        {
             throw new InvalidOperationException($"Provider '{settings.ProviderId}' does not support chat completion.");
+        }
 
         return chatProvider.GenerateAsync(systemPrompt, sourceText, chatSettings, cancellationToken);
     }

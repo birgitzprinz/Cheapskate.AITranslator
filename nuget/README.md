@@ -113,9 +113,11 @@ Actions:
 - **Summarize**, **Elaborate**, **Shorten**, **Refine**, and **Check spelling & grammar**: transform the current field text.
 - **Change tone**: choose a tone and rewrite the field while preserving its meaning.
 
-For rich text, the preview retains allowed HTML formatting. The result is
-sanitized before preview and application; unsupported markup and unsafe link
-protocols are removed.
+For rich text, image markup, link destinations, and source attributes are
+protected during generation. The preview rejects responses that alter the
+protected structure, restores source attributes, and permits only existing
+user-facing text attributes to change. Unsafe markup is removed; supported
+links include `http`, `https`, `mailto`, and `tel`.
 
 See the [Writing Assistant technical guide](https://github.com/birgitzprinz/Cheapskate.AITranslator/blob/CMS-12-base/docs/writing-assistant.md)
 for details about the CMS editor wrappers and request flow.

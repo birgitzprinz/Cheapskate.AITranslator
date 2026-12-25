@@ -240,7 +240,7 @@ public sealed class AiTranslationClientTests
             Model = "gemini-2.5-flash-lite"
         });
 
-        await Assert.ThrowsAsync<IndexOutOfRangeException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             client.GenerateAsync("system", "source", settings));
     }
 
@@ -451,6 +451,7 @@ public sealed class AiTranslationClientTests
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Request = request;
             RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
             return new HttpResponseMessage(_statusCode)

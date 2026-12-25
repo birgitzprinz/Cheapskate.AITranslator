@@ -55,7 +55,13 @@ public sealed class AiAssistantServiceTests
         }, "en", CancellationToken.None);
 
         Assert.Contains("Make this more concise.", client.SystemPrompt);
-        Assert.Contains("Preserve valid HTML structure", client.SystemPrompt);
+        Assert.Contains("Preserve every element and its order", client.SystemPrompt);
+        Assert.Contains("only existing user-facing text attributes", client.SystemPrompt);
+        Assert.Contains("Preserve every other attribute exactly", client.SystemPrompt);
+        Assert.Contains("do not add, remove, or change dimensions", client.SystemPrompt);
+        Assert.Contains("data-* attributes", client.SystemPrompt);
+        Assert.Contains("link href values", client.SystemPrompt);
+        Assert.Contains("__CHEAPSKATE_AI_", client.SystemPrompt);
         Assert.Equal("<p>A long sentence.</p>", client.SourceText);
     }
 

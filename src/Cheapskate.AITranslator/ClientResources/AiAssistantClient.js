@@ -419,6 +419,9 @@ define([
                 if (availability.requestHeaderName) {
                     headers[availability.requestHeaderName] = availability.requestToken;
                 }
+                var richTextRequest = adapter.format === "RichText"
+                    ? prepareRichTextRequest(snapshot)
+                    : null;
                 var response = await fetch(endpoint, {
                     method: "POST",
                     credentials: "same-origin",
@@ -427,7 +430,7 @@ define([
                     body: JSON.stringify({
                         action: action,
                         prompt: asking ? enteredPrompt : null,
-                        sourceText: snapshot,
+                        sourceText: richTextRequest ? richTextRequest.sourceText : snapshot,
                         format: adapter.format,
                         tone: action === "ChangeTone" ? tone : "Neutral",
                         contentLink: contentLink
@@ -448,7 +451,7 @@ define([
                     throw new Error("invalid-result");
                 }
                 resultValue = adapter.format === "RichText"
-                    ? sanitizeRichText(payload.result)
+                    ? sanitizeRichText(payload.result, richTextRequest)
                     : payload.result;
                 if (adapter.format === "RichText") {
                     result.innerHTML = resultValue;
@@ -465,9 +468,11 @@ define([
                 use.focus();
             } catch (requestError) {
                 if (requestError.name !== "AbortError") {
-                    error.textContent = requestError instanceof TypeError
-                        ? strings.networkError
-                        : strings.genericError;
+                    error.textContent = requestError.code === "rich-text-structure"
+                        ? strings.richTextStructureError
+                        : requestError instanceof TypeError
+                            ? strings.networkError
+                            : strings.genericError;
                     error.hidden = false;
                     status.textContent = "";
                 }
@@ -534,29 +539,313 @@ define([
         };
     }
 
-    function sanitizeRichText(html) {
+    function prepareRichTextRequest(html) {
+        var parsed = new DOMParser().parseFromString(html, "text/html");
+        var prefix = "__CHEAPSKATE_AI_" + Date.now().toString(36) + "_" +
+            Math.random().toString(36).slice(2) + "_";
+        while (html.indexOf(prefix) !== -1) {
+            prefix += "_";
+        }
+
+        var elements = Array.prototype.slice.call(parsed.body.querySelectorAll("*")).map(function (element) {
+            return {
+                tagName: element.tagName.toLowerCase(),
+                attributes: Array.prototype.slice.call(element.attributes).map(function (attribute) {
+                    return { name: attribute.name, value: attribute.value };
+                })
+            };
+        });
+
+        var images = [];
+        Array.prototype.slice.call(parsed.body.querySelectorAll("img")).forEach(function (image, index) {
+            var token = prefix + "IMAGE_" + index + "__";
+            images.push({ token: token, markup: image.outerHTML });
+            image.replaceWith(parsed.createTextNode(token));
+        });
+
+        var links = Object.create(null);
+        Array.prototype.slice.call(parsed.body.querySelectorAll("a")).forEach(function (link, index) {
+            var token = prefix + "LINK_" + index + "__";
+            links[token] = {
+                href: link.getAttribute("href"),
+                title: link.getAttribute("title"),
+                target: link.getAttribute("target"),
+                rel: link.getAttribute("rel"),
+                className: link.getAttribute("class")
+            };
+            link.setAttribute("href", token);
+        });
+
+        return {
+            sourceText: parsed.body.innerHTML,
+            images: images,
+            links: links,
+            elements: elements
+        };
+    }
+
+    function createRichTextStructureError() {
+        var error = new Error("Rich-text markup placeholders were not preserved.");
+        error.code = "rich-text-structure";
+        return error;
+    }
+
+    function sanitizeRichText(html, protection) {
+        protection = protection || { images: [], links: Object.create(null), elements: [] };
+        protection.images.forEach(function (image) {
+            var occurrences = html.split(image.token).length - 1;
+            if (occurrences !== 1) {
+                throw createRichTextStructureError();
+            }
+            html = html.replace(image.token, image.markup);
+        });
+
         var parsed = new DOMParser().parseFromString(html, "text/html");
         var allowedTags = {
-            a: true, b: true, blockquote: true, br: true, code: true, del: true, em: true,
-            h1: true, h2: true, h3: true, h4: true, h5: true, h6: true, hr: true,
-            i: true, li: true, ol: true, p: true, pre: true, s: true, span: true,
-            strong: true, sub: true, sup: true, table: true, tbody: true, td: true,
-            th: true, thead: true, tr: true, u: true, ul: true
+            a: true, abbr: true, acronym: true, address: true, article: true, aside: true, b: true,
+            bdi: true, bdo: true, blockquote: true, br: true, caption: true, cite: true,
+            big: true, center: true, code: true, col: true, colgroup: true, data: true, dd: true, del: true,
+            details: true, div: true, dl: true, dt: true, em: true, figcaption: true,
+            figure: true, font: true, footer: true, h1: true, h2: true, h3: true, h4: true, h5: true,
+            h6: true, header: true, hr: true, i: true, img: true, ins: true, kbd: true,
+            li: true, main: true, mark: true, meter: true, ol: true, p: true,
+            picture: true, pre: true, progress: true, q: true, rp: true, rt: true,
+            ruby: true, s: true, samp: true, section: true, small: true, source: true,
+            span: true, strong: true, sub: true, summary: true, sup: true, table: true,
+            tbody: true, td: true, tfoot: true, th: true, thead: true, time: true,
+            strike: true, tr: true, tt: true, u: true, ul: true, "var": true, wbr: true
         };
         var discardTags = {
-            audio: true, embed: true, iframe: true, object: true, script: true,
-            style: true, svg: true, math: true, video: true
+            applet: true, audio: true, base: true, button: true, canvas: true, embed: true,
+            form: true, frame: true, frameset: true, iframe: true, input: true, link: true,
+            math: true, meta: true, object: true, option: true, portal: true, script: true,
+            select: true, style: true, svg: true, template: true, textarea: true, video: true
+        };
+        var globalAttributes = {
+            class: true, dir: true, height: true, id: true, lang: true,
+            placeholder: true, role: true, style: true, title: true, translate: true, width: true
+        };
+        var tagAttributes = {
+            a: { href: true, hreflang: true, rel: true, target: true, type: true },
+            blockquote: { cite: true },
+            caption: { align: true },
+            col: { span: true, width: true },
+            colgroup: { span: true, width: true },
+            data: { value: true },
+            del: { cite: true, datetime: true },
+            details: { open: true },
+            font: { color: true, face: true, size: true },
+            hr: { align: true, noshade: true, size: true, width: true },
+            img: {
+                alt: true, decoding: true, height: true, loading: true, sizes: true,
+                src: true, srcset: true, width: true
+            },
+            ins: { cite: true, datetime: true },
+            li: { value: true },
+            meter: { high: true, low: true, max: true, min: true, optimum: true, value: true },
+            ol: { reversed: true, start: true, type: true },
+            progress: { max: true, value: true },
+            q: { cite: true },
+            source: { height: true, media: true, sizes: true, src: true, srcset: true, type: true, width: true },
+            table: {
+                align: true, border: true, cellpadding: true, cellspacing: true,
+                summary: true, width: true
+            },
+            td: {
+                abbr: true, align: true, colspan: true, headers: true, height: true,
+                rowspan: true, scope: true, valign: true, width: true
+            },
+            th: {
+                abbr: true, align: true, colspan: true, headers: true, height: true,
+                rowspan: true, scope: true, valign: true, width: true
+            },
+            time: { datetime: true },
+            tr: { align: true, valign: true }
+        };
+        var allowedStyleProperties = {
+            "background-color": true, border: true, "border-bottom": true,
+            "border-bottom-color": true, "border-bottom-style": true, "border-bottom-width": true,
+            "border-collapse": true, "border-color": true, "border-radius": true, "border-left": true,
+            "border-left-color": true, "border-left-style": true, "border-left-width": true,
+            "border-right": true, "border-right-color": true, "border-right-style": true,
+            "border-right-width": true, "border-spacing": true, "border-style": true,
+            "border-top": true, "border-top-color": true, "border-top-style": true,
+            "border-top-width": true, "border-width": true, color: true,
+            "font-family": true, "font-size": true, "font-style": true, "font-variant": true, "font-weight": true,
+            height: true, "letter-spacing": true, "line-height": true, margin: true,
+            "margin-bottom": true, "margin-left": true, "margin-right": true, "margin-top": true,
+            "max-height": true, "max-width": true, "min-height": true, "min-width": true,
+            padding: true, "padding-bottom": true, "padding-left": true,
+            "padding-right": true, "padding-top": true, "table-layout": true,
+            "text-align": true, "text-decoration": true, "text-decoration-color": true,
+            "text-decoration-line": true, "text-decoration-style": true, "text-indent": true,
+            "text-transform": true, "vertical-align": true, "white-space": true,
+            width: true, "word-break": true, "word-spacing": true, "overflow-wrap": true,
+            "list-style-position": true, "list-style-type": true, "caption-side": true
         };
 
-        function safeHref(value) {
+        function safeHref(value, allowTelephone) {
             try {
                 var protocol = new URL(value, window.location.href).protocol.toLowerCase();
-                return protocol === "http:" || protocol === "https:" || protocol === "mailto:";
+                return protocol === "http:"
+                    || protocol === "https:"
+                    || protocol === "mailto:"
+                    || (allowTelephone && protocol === "tel:");
             } catch (error) {
                 return false;
             }
         }
 
+        function safeImageSource(value) {
+            try {
+                var protocol = new URL(value, window.location.href).protocol.toLowerCase();
+                return protocol === "http:" || protocol === "https:";
+            } catch (error) {
+                return false;
+            }
+        }
+
+        function safeSrcset(value) {
+            if (!value.trim()) {
+                return true;
+            }
+            return value.split(",").every(function (candidate) {
+                var source = candidate.trim().split(/\s+/)[0];
+                return source && safeImageSource(source);
+            });
+        }
+
+        function safeStyle(value) {
+            if (/(url\s*\(|expression\s*\(|@import|javascript\s*:|behavior\s*:|-moz-binding)/i.test(value)) {
+                return false;
+            }
+
+            var probe = document.createElement("span");
+            probe.setAttribute("style", value);
+            var style = probe.style;
+            for (var index = 0; index < style.length; index++) {
+                var property = style.item(index).toLowerCase();
+                var propertyValue = style.getPropertyValue(property);
+                if (!allowedStyleProperties[property]
+                    || /[<>]/.test(propertyValue)
+                    || /(url\s*\(|expression\s*\(|javascript\s*:)/i.test(propertyValue)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        function safeAttribute(tagName, name, value) {
+            if (name.slice(0, 2) === "on" || name === "srcdoc") {
+                return false;
+            }
+            if (!globalAttributes[name]
+                && !/^aria-[a-z][a-z0-9-]*$/.test(name)
+                && !/^data-[a-z][a-z0-9_.:-]*$/.test(name)
+                && !(tagAttributes[tagName] && tagAttributes[tagName][name])) {
+                return false;
+            }
+            if (name === "href") {
+                return tagName === "a" && safeHref(value, true);
+            }
+            if (name === "cite") {
+                return safeHref(value);
+            }
+            if (name === "src") {
+                return (tagName === "img" || tagName === "source") && safeImageSource(value);
+            }
+            if (name === "srcset") {
+                return (tagName === "img" || tagName === "source") && safeSrcset(value);
+            }
+            if (name === "target") {
+                return value === "_blank" || value === "_self";
+            }
+            if (name === "rel") {
+                var safeRelTokens = {
+                    author: true, external: true, help: true, license: true, next: true,
+                    nofollow: true, noopener: true, noreferrer: true, prev: true,
+                    search: true, tag: true, ugc: true, sponsored: true
+                };
+                return value.split(/\s+/).every(function (token) {
+                    return !token || safeRelTokens[token.toLowerCase()];
+                });
+            }
+            if (name === "loading") {
+                return value === "eager" || value === "lazy";
+            }
+            if (name === "decoding") {
+                return value === "async" || value === "sync" || value === "auto";
+            }
+            if (name === "dir") {
+                return value === "ltr" || value === "rtl" || value === "auto";
+            }
+            if (name === "style") {
+                return safeStyle(value);
+            }
+            return true;
+        }
+
+        var anchors = Array.prototype.slice.call(parsed.body.querySelectorAll("a"));
+        var seenLinks = Object.create(null);
+        if (anchors.length !== Object.keys(protection.links).length) {
+            throw createRichTextStructureError();
+        }
+        anchors.forEach(function (anchor) {
+            var token = anchor.getAttribute("href");
+            var original = protection.links[token];
+            if (!original || seenLinks[token]) {
+                throw createRichTextStructureError();
+            }
+            seenLinks[token] = true;
+            anchor.setAttribute("data-cheapskate-link-token", token);
+        });
+        Object.keys(protection.links).forEach(function (token) {
+            if (!seenLinks[token]) {
+                throw createRichTextStructureError();
+            }
+        });
+
+        if (parsed.body.querySelectorAll("img").length !== protection.images.length) {
+            throw createRichTextStructureError();
+        }
+
+        var outputElements = Array.prototype.slice.call(parsed.body.querySelectorAll("*"));
+        if (outputElements.length !== protection.elements.length) {
+            throw createRichTextStructureError();
+        }
+        var mutableTextAttributes = {
+            alt: true,
+            "aria-label": true,
+            placeholder: true,
+            title: true
+        };
+        outputElements.forEach(function (element, index) {
+            var original = protection.elements[index];
+            var tagName = element.tagName.toLowerCase();
+            if (tagName !== original.tagName) {
+                throw createRichTextStructureError();
+            }
+
+            var generatedTextAttributes = Object.create(null);
+            Object.keys(mutableTextAttributes).forEach(function (name) {
+                if (element.hasAttribute(name)) {
+                    generatedTextAttributes[name] = element.getAttribute(name);
+                }
+            });
+            Array.prototype.slice.call(element.attributes).forEach(function (attribute) {
+                element.removeAttribute(attribute.name);
+            });
+            original.attributes.forEach(function (attribute) {
+                var name = attribute.name;
+                var value = mutableTextAttributes[name]
+                    && Object.prototype.hasOwnProperty.call(generatedTextAttributes, name)
+                    ? generatedTextAttributes[name]
+                    : attribute.value;
+                if (safeAttribute(tagName, name, value)) {
+                    element.setAttribute(name, value);
+                }
+            });
+        });
         function sanitizeChildren(parent) {
             Array.prototype.slice.call(parent.childNodes).forEach(function (node) {
                 if (node.nodeType === 8) {
@@ -580,19 +869,11 @@ define([
                     return;
                 }
 
-                var href = tag === "a" ? node.getAttribute("href") : null;
-                var title = tag === "a" ? node.getAttribute("title") : null;
                 Array.prototype.slice.call(node.attributes).forEach(function (attribute) {
-                    node.removeAttribute(attribute.name);
+                    if (!safeAttribute(tag, attribute.name, attribute.value)) {
+                        node.removeAttribute(attribute.name);
+                    }
                 });
-                if (tag === "a") {
-                    if (href && safeHref(href)) {
-                        node.setAttribute("href", href);
-                    }
-                    if (title) {
-                        node.setAttribute("title", title);
-                    }
-                }
                 sanitizeChildren(node);
             });
         }

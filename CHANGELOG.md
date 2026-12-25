@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Preserve rich-text structure, images, links, source attributes, dimensions, and `data-*` values in Writing Assistant requests and previews. Permit only existing user-facing text attributes to change; support safe formatting, inline styles, and `http`, `https`, `mailto`, and `tel` links while excluding active or unsafe markup.
+- Exclude Commerce catalog content from language-version creation and linked-content traversal.
+
 ## 1.2.0
 
 - Add the optional Writing Assistant for string, textarea, and TinyMCE

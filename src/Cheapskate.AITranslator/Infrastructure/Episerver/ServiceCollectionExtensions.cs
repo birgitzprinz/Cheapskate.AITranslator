@@ -1,8 +1,8 @@
+using Microsoft.AspNetCore.Antiforgery;
 using EPiServer.Shell.Modules;
 using Hangfire;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.AspNetCore.Antiforgery;
 using Cheapskate.AITranslator.Services;
 
 namespace Cheapskate.AITranslator.Infrastructure.Episerver;

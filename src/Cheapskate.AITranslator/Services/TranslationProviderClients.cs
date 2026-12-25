@@ -63,11 +63,24 @@ public abstract class ChatCompletionTranslationProviderClient<TSettings> :
             cancellationToken,
             logResponseContent: false);
         using var document = JsonDocument.Parse(responseContent);
-        var content = document.RootElement
-            .GetProperty("choices")[0]
-            .GetProperty("message")
-            .GetProperty("content")
-            .GetString();
+        if (!document.RootElement.TryGetProperty("choices", out var choices)
+            || choices.ValueKind != JsonValueKind.Array
+            || choices.GetArrayLength() == 0)
+        {
+            throw new InvalidOperationException($"AI assistant provider '{Id}' returned no completion choices.");
+        }
+
+        var message = choices[0].TryGetProperty("message", out var messageElement)
+            ? messageElement
+            : default;
+        if (message.ValueKind != JsonValueKind.Object
+            || !message.TryGetProperty("content", out var contentElement)
+            || contentElement.ValueKind != JsonValueKind.String)
+        {
+            throw new InvalidOperationException($"AI assistant provider '{Id}' returned an invalid completion.");
+        }
+
+        var content = contentElement.GetString();
         if (string.IsNullOrWhiteSpace(content))
             throw new InvalidOperationException($"AI assistant provider '{Id}' returned an empty result.");
 
@@ -506,7 +519,7 @@ internal static class AiTranslationHttpResponse
             }
             else
             {
-                logger.LogWarning(
+                logger.LogError(
                     "AI assistant provider request failed. Provider: {Provider}; StatusCode: {StatusCode}",
                     providerId,
                     (int)response.StatusCode);

@@ -204,6 +204,11 @@
     margin-bottom: 0;
 }
 
+.cheapskate-ai-assistant-dialog [data-result] img {
+    max-width: 100%;
+    height: auto;
+}
+
 .cheapskate-ai-assistant-dialog [data-result].cheapskate-ai-assistant-plain-result {
     white-space: pre-wrap;
 }

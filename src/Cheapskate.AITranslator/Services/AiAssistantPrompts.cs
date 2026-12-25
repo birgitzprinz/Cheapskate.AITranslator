@@ -38,7 +38,7 @@ internal static class AiAssistantPrompts
             AiAssistantFieldFormat.PlainText =>
                 "Return plain text only; do not wrap the answer in Markdown fences.",
             AiAssistantFieldFormat.RichText =>
-                "The field contains HTML rich text. Preserve valid HTML structure and formatting; edit visible prose only. Do not add scripts, event handlers, or unsafe markup.",
+                "The field contains HTML rich text. Preserve every element and its order. Edit text nodes, and only existing user-facing text attributes such as title, alt, placeholder, or aria-label when needed. Preserve every other attribute exactly; do not add, remove, or change dimensions, styles, data-* attributes, identifiers, image sources, or link href values. Keep every __CHEAPSKATE_AI_...__ placeholder exactly once and in its original position; placeholders represent immutable image markup. Return the complete HTML. Do not add scripts, event handlers, or unsafe markup.",
             _ => throw new ArgumentOutOfRangeException(nameof(request), "Unsupported field format.")
         };
 

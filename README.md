@@ -26,8 +26,10 @@ The current stable release is **1.2.0**.
 
 - Creates draft language branches without publishing content.
 - Supports all missing languages or one selected target language.
-- Optionally follows linked content in `ContentArea` properties and creates/translates those branches.
+- Optionally follows linked non-catalog content in `ContentArea` properties and creates/translates those branches.
 - Optionally processes all descendant pages recursively.
+- Provides an optional Writing Assistant for supported text, textarea, and rich-text editors; generated content is reviewed before applying and does not save or publish content.
+- Always skips Commerce catalog content because Commerce manages its language versions.
 - Adds generated drafts to an existing CMS project or creates a new project for the batch.
 - Avoids duplicate processing and protects recursive content graphs with visited-content tracking.
 - Copies language-specific properties and preserves inherited properties.
@@ -83,6 +85,34 @@ flowchart TD
 - `ClientResources/AiAssistantClient.js`: reusable assistant menu, preview dialog, request handling, and safe apply behavior for text and TinyMCE editors.
 - `ClientResources/widgets/LanguageVersionCreatorDialog.js`: language selection, recursive content options, project targeting, AI option, tone selection, and job progress.
 - `Create-ModuleZip.ps1`: stages `module.config` and client resources into the versioned protected module ZIP.
+
+## Writing Assistant: Dojo integration
+
+The Writing Assistant decorates the CMS editor widgets selected by Optimizely
+metadata. It does not replace the content model or save content itself.
+
+| CMS field/editor | Descriptor | Wrapped client widget |
+| --- | --- | --- |
+| `string` with the default single-line editor | `AiAssistantStringEditorDescriptor` overrides the default string descriptor | Dijit's `ValidationTextBox` |
+| `string` with `UIHint.Textarea` | `AiAssistantTextareaEditorDescriptor` extends the CMS textarea descriptor | Optimizely's `epi/shell/widget/ValidationTextarea` |
+| `XhtmlString` | `AiAssistantXhtmlStringEditorDescriptor` extends the base descriptor | Optimizely's `epi-addon-tinymce/Editor` |
+
+`LanguageVersionCreatorInitializer` loads and starts `AiAssistantInitializer`
+when the protected client module starts. The text and textarea wrappers combine
+their native widget with Optimizely's `_ContentContextMixin` and the shared
+`AiAssistantEditorMixin`; the mixin adds the assistant button and adapts the
+native value, validation, focus, and change APIs. The TinyMCE wrapper derives
+from the CMS editor widget, waits for TinyMCE initialization, and places its
+control inside `.tox-edit-area`. It does not register a toolbar plugin or
+modify toolbar configuration, so field-specific and customized toolbars remain
+intact.
+
+The shared client gets the content link from CMS edit context, checks assistant
+availability, and requests an anti-forgery token and server-resolved content
+language. Generation is an authenticated, anti-forgery-protected HTTP request.
+The controller verifies edit access and resolves the branch language on the
+server. Responses are previewed and sanitized for rich text; applying a result
+uses the native editor APIs and does not directly save or publish content.
 
 ## Function call chains
 

@@ -393,6 +393,8 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
 
             if (masterProp == null)
             {
+                if (!targetProp.IsLanguageSpecific)
+                    targetProp.IsModified = false;
                 _logger.LogInformation(
                     "AI translation property skipped: {PropertyName}; master property missing {MasterMissing}, target property missing {TargetMissing}, target read-only {TargetReadOnly}",
                     targetProp.Name,
@@ -402,8 +404,21 @@ public class LanguageVersionCreationService : ILanguageVersionCreationService
                 continue;
             }
 
+            if (!targetProp.IsLanguageSpecific && masterProp.Value is ContentArea)
+            {
+                // Shared ContentAreas are traversed from the master content after this
+                // method; assigning one to a language branch would attempt to save it.
+                targetProp.IsModified = false;
+                _logger.LogInformation(
+                    "Language-version property left unchanged: {PropertyName}; shared ContentArea links are traversed separately",
+                    targetProp.Name);
+                continue;
+            }
+
             if (masterProp.Value == null)
             {
+                if (!targetProp.IsLanguageSpecific)
+                    targetProp.IsModified = false;
                 _logger.LogInformation("AI translation property skipped: {PropertyName}; value is null", targetProp.Name);
                 continue;
             }

@@ -41,10 +41,56 @@ the field changes while generation is running, the user is asked before the
 generated result can replace the newer value. Provider quota, rate-limit, and
 network failures are reported without changing the field.
 
-For `XhtmlString`, the generated result is treated as HTML. The preview and
-application use a sanitizer that retains supported formatting elements,
-removes unsafe elements and attributes, and allows only `http`, `https`, and
-`mailto` link protocols.
+For `XhtmlString`, the assistant edits text nodes while treating HTML tags and
+attributes as immutable. Images are represented by protected placeholders
+during generation and restored for the preview; link destinations are also
+protected and restored from the original field. If the response drops or
+changes this protected markup, it is rejected and the editor value is left
+unchanged. The preview sanitizer retains supported formatting and image
+elements and restores source attributes, including image dimensions and
+`data-*` values. Existing user-facing text attributes such as `title` and
+`alt` may be edited. Unsafe attributes are removed, and links allow only
+`http`, `https`, `mailto`, and `tel` protocols.
+
+The sanitizer supports these passive rich-text elements: `a`, `abbr`,
+`acronym`, `address`, `article`, `aside`, `b`, `bdi`, `bdo`, `big`,
+`blockquote`, `br`, `caption`, `center`, `cite`, `code`, `col`, `colgroup`,
+`data`, `dd`, `del`, `details`, `div`, `dl`, `dt`, `em`, `figcaption`,
+`figure`, `font`, `footer`, `h1`–`h6`, `header`, `hr`, `i`, `img`, `ins`,
+`kbd`, `li`, `main`, `mark`, `meter`, `ol`, `p`, `picture`, `pre`,
+`progress`, `q`, `rp`, `rt`, `ruby`, `s`, `samp`, `section`, `small`,
+`source`, `span`, `strong`, `sub`, `summary`, `sup`, `table`, `tbody`, `td`,
+`tfoot`, `th`, `thead`, `time`, `tr`, `tt`, `u`, `ul`, `var`, and `wbr`.
+
+Allowed global attributes are `class`, `id`, `dir`, `lang`, `role`, `title`,
+`placeholder`, `width`, `height`, `translate`, safe `style`, valid `aria-*`,
+and valid `data-*`. Additional attributes are limited by element:
+
+- Links: `href`, `hreflang`, `rel`, `target`, and `type`; targets are limited to
+  `_self` and `_blank`, with only recognized `rel` tokens.
+- Images and picture sources: `src`, `srcset`, `sizes`, `alt`, `width`,
+  `height`, `loading`, `decoding`, `media`, and `type` where supported.
+- Tables: table border/spacing/summary/width; cell alignment, dimensions,
+  headers, scope, and span; column span/width.
+- Lists and semantic content: ordered-list start/reversed/type, list-item
+  value, `time`/`del`/`ins` date metadata, quote citations, `data` value,
+  `meter`/`progress` values, and the limited legacy `font`, `hr`, and
+  `details` attributes.
+
+Inline styles are restricted to `background-color`; border, border-side,
+border-color/style/width, border-collapse, border-radius, and border-spacing;
+color and font-family/size/style/variant/weight; width/height and min/max
+dimensions; letter/word spacing and line-height; margin and padding; table
+layout; text alignment, decoration, indent, and transform; vertical alignment;
+white-space, word-break, overflow-wrap; list-style position/type; and
+caption-side. Positioning and external-resource CSS are excluded.
+
+All `on*` event handlers, `srcdoc`, unapproved attributes, and unsafe URLs are
+removed. The sanitizer discards `applet`, `audio`, `base`, `button`, `canvas`,
+`embed`, `form`, `frame`, `frameset`, `iframe`, `input`, `link`, `math`, `meta`,
+`object`, `option`, `portal`, `script`, `select`, `style`, `svg`, `template`,
+`textarea`, and `video`, including their contents. Unknown elements are
+unwrapped; their attributes are not kept.
 
 ## Optimizely editor integration
 
